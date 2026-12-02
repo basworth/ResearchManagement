@@ -106,11 +106,11 @@ function check(label, cond, extra) {
   doc.getElementById("note-text").value = "Screen failures running high";
   // Dated later than the migrated legacy note (which got stamped with today) so the
   // newest-first ordering is actually being exercised.
-  doc.getElementById("note-date").value = "2026-12-01";
+  doc.getElementById("note-date").value = "2099-12-01";
   doc.getElementById("note-add").click();
   await wait(80);
   check("Adding a note appends it", liveNotes("s1").length === 2, liveNotes("s1").length);
-  check("...with the date that was picked", liveNotes("s1").some(n => n.date === "2026-12-01"));
+  check("...with the date that was picked", liveNotes("s1").some(n => n.date === "2099-12-01"));
   await expandNotes();
   const firstRow = main().indexOf("Screen failures running high");
   const secondRow = main().indexOf("Old running notes from the edit form.");

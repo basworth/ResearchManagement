@@ -1,0 +1,43 @@
+// The model-key check (2 Dec 2026): app admins see a red banner when the AI key stops working.
+const PROJECT = require("path").join(__dirname, "..");
+const fs = require("fs");
+const { JSDOM } = require("jsdom");
+const { makeMockSupabase } = require(__dirname + "/supabase_mock.js");
+const html = fs.readFileSync(PROJECT + "/research-tracker.html", "utf8");
+const now = new Date().toISOString();
+const U = "test-user-1";
+const items = [{ id: U, kind: "profile", updated_at: now, workspace: "sports-yanke", data: { id: U, name: "Adam Yanke", email: "a@b.c", position: "Clinician", admin: true, alertEmailAsked: true, degreesAsked: true, tourSeen: 1, balloonsSeen: 999, fieldsChosen: true } }];
+const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/",
+  beforeParse(win) { win.matchMedia = () => ({ matches: false, addListener(){}, removeListener(){}, addEventListener(){}, removeEventListener(){} }); win.confirm = () => true; win.localStorage.setItem("rt-seeded", "1");
+    win.supabase = { createClient: () => makeMockSupabase({ items }) }; } });
+const w = dom.window, d = w.document;
+let pass = 0, fail = 0;
+const check = (n, c, x) => c ? (console.log("  ok  ", n), pass++) : (console.log("  FAIL", n, x === undefined ? "" : "->" + JSON.stringify(x)), fail++);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  await wait(700);
+  const setReply = (body) => w.eval(`window.__pings = 0; sb.auth.getSession = () => Promise.resolve({ data: { session: { access_token: "t" } } });
+    window.fetch = (u, o) => { if (/study-overview/.test(u) && /ping/.test(o.body)) { __pings++; return Promise.resolve({ ok: true, json: () => Promise.resolve(${JSON.stringify(body)}) }); } return Promise.reject(new Error("offline")); };`);
+  w.eval(`appAdminIds = ["${U}"]; localStorage.removeItem("rt-model-ok")`);
+  setReply({ ok: false, status: 401 });
+  await w.eval("checkModelKey()"); await wait(30);
+  const banner = d.getElementById("ws-banner").textContent;
+  check("a dead key puts a red banner up for the app admin", /AI key isn't working/.test(banner), banner.slice(0, 120));
+  check("...and adds to Settings' red count", w.eval("actionCounts().adminRequests") >= 1);
+  check("...and checks again next time (nothing cached)", !w.eval(`localStorage.getItem("rt-model-ok")`));
+  setReply({ ok: true, status: 200 });
+  await w.eval("checkModelKey()"); await wait(30);
+  check("a working key clears the banner", !/AI key isn't working/.test(d.getElementById("ws-banner").textContent));
+  check("...and is checked once a day, not every load", w.eval(`localStorage.getItem("rt-model-ok") === todayStr()`));
+  await w.eval("checkModelKey()");
+  check("a second load the same day doesn't ask again", w.eval("__pings") === 1);
+  w.eval(`localStorage.removeItem("rt-model-ok"); window.fetch = () => Promise.reject(new Error("offline"))`);
+  await w.eval("checkModelKey()"); await wait(20);
+  check("being offline is not a broken key", !w.eval("modelKeyBroken"));
+  w.eval(`appAdminIds = []; modelKeyBroken = true; renderSupportBanner()`);
+  check("nobody but the app admin sees it", !/AI key isn't working/.test(d.getElementById("ws-banner").textContent));
+  const fn = (() => { try { return fs.readFileSync(PROJECT + "/supabase/functions/study-overview/index.ts", "utf8"); } catch (e) { return ""; } })();
+  if (fn) check("study-overview answers a ping with only ok/status", /if \(body\?\.ping\)/.test(fn) && /return json\(\{ ok: !!r && r\.ok, status: r \? r\.status : 0 \}\)/.test(fn));
+  console.log(`\n${fail ? "FAILED" : "ALL CLEAR"} — ${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();
