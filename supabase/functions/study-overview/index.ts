@@ -178,10 +178,23 @@ async function writeOne(db: any, s: any, meetings: any[], voice: string, piName:
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
-  if (!ANTHROPIC_KEY) return json({ error: "No model key" }, 503);
+  if (!ANTHROPIC_KEY) return json({ error: "No model key", ok: false, status: 0 }, 503);
   try {
     const db = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
     const body = await req.json().catch(() => ({}));
+    // Is the model key working? (2 Dec 2026: both keys expired on 20 Nov and nobody knew until a
+    // forwarded batch failed ten days later.) The app asks once a day for an app admin and shows a
+    // banner when this says no. Lists one model — costs nothing and touches no data. Answered to
+    // any signed-in caller: it says only whether the key works, never what it is.
+    if (body?.ping) {
+      const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+      const { data: who } = token ? await db.auth.getUser(token) : { data: null } as any;
+      if (!who?.user?.id) return json({ error: "Not signed in" }, 401);
+      const r = await fetch("https://api.anthropic.com/v1/models?limit=1", {
+        headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01" },
+      }).catch(() => null);
+      return json({ ok: !!r && r.ok, status: r ? r.status : 0 });
+    }
     const ids: string[] = (Array.isArray(body.studyIds) ? body.studyIds : []).map(String).slice(0, 25);
     if (!ids.length) return json({ error: "No studies named" }, 400);
 
