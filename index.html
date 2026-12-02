@@ -2734,6 +2734,7 @@ async function pullAll() {
     // `workspace` is captured here so stampFor can keep a record in the lab that owns it.
     rows.forEach(r => { remoteMeta[r.id] = { kind: r.kind, updated_at: r.updated_at, workspace: r.workspace }; setBaseline(r.id, r.data); });
     await loadAppAdmins();
+    checkModelKey(); // not awaited — once a day, app admin only; needs loadAppAdmins above
     await loadDivisions();
     await loadSupportGrants();
     // Now that myWorkspace is known, make sure the research feed on screen is this lab's and not
@@ -9561,7 +9562,7 @@ function actionCounts() {
       && unfiledMeetingFiles(g).length && cards.indexOf(g) < 0);
     updates = mySuggestions().length + cards.length + fileOnly.length;
   } catch (e) { updates = 0; }
-  const adminRequests = isAppAdmin() ? pendingAdminRequests : 0;
+  const adminRequests = (isAppAdmin() ? pendingAdminRequests : 0) + (modelKeyBroken && isAppAdmin() ? 1 : 0);
   return { updates, adminRequests, total: updates + adminRequests };
 }
 // Which folded Settings group each count belongs to, so the badge can lead you to it.
@@ -13736,10 +13737,43 @@ function fmtUntil(iso) {
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return sameDay ? time + " today" : time + " on " + d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+/* The model key (2 Dec 2026). Both Anthropic keys expired on 20 Nov and the tracker said nothing:
+ * forwarded batches, meeting notes, overviews and the research feed all stopped, and it surfaced
+ * ten days later as "couldn't read this meeting". Once a day, for an app admin only, the app asks
+ * study-overview whether the key works; if not, a red banner stays up (and Settings carries a red
+ * count) until it does. Checked again whenever the app is reopened while it's broken. */
+let modelKeyBroken = false;
+async function checkModelKey() {
+  if (!sb || !currentUser || !isAppAdmin()) return;
+  const day = todayStr();
+  try { if (localStorage.getItem("rt-model-ok") === day) return; } catch (e) { /* check anyway */ }
+  try {
+    const { data: sess } = await sb.auth.getSession();
+    const tok = sess && sess.session && sess.session.access_token;
+    if (!tok) return;
+    const r = await fetch(SUPABASE_URL + "/functions/v1/study-overview", {
+      method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
+      body: JSON.stringify({ ping: true }) });
+    const j = await r.json().catch(() => ({}));
+    // Only a clear "no" from the key counts. A network hiccup is not a broken key.
+    if (j && j.ok === true) { modelKeyBroken = false; try { localStorage.setItem("rt-model-ok", day); } catch (e) {} }
+    else if (j && j.ok === false && (j.status === 401 || j.status === 403 || j.status === 0)) modelKeyBroken = true;
+  } catch (e) { return; }
+  renderSupportBanner(); render();
+}
 function renderSupportBanner() {
   const el = document.getElementById("ws-banner");
   if (!el) return;
   const parts = [];
+  if (modelKeyBroken && isAppAdmin()) {
+    parts.push(`<div class="ws-banner watching">
+      <div style="flex:1;min-width:220px">
+        <b>The AI key isn't working.</b> Forwarded batches and meeting notes, study overviews and the
+        research feed are paused until it's replaced. Make a new workspace key on the Claude Platform
+        (no expiry) and paste it into <b>ANTHROPIC_API_KEY</b> in Supabase → Edge Functions → Secrets.
+      </div>
+    </div>`);
+  }
   grantsOverMyLab().forEach(g => {
     const who = esc(g.grantee_name || g.grantee_email || "A tracker administrator");
     parts.push(`<div class="ws-banner watching">
