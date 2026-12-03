@@ -185,6 +185,19 @@ const toastText = (doc) => doc.getElementById("toast").textContent;
     dom.window.close();
   }
 
+  console.log("\n-- Worklist quick read: journal + decision (William Lee, 23 Nov) --");
+  {
+    const dom = boot({ decision: "Rejected" });
+    const { window } = dom;
+    await openStudy(dom);
+    window.eval(`worklistPerson = "all"; worklistStatus = "all"; tab = "worklist"; render();`);
+    await wait(250);
+    const el = window.document.querySelector(".wl-journal");
+    check("Submitted row shows journal and decision", !!el && /AJSM/.test(el.textContent) && /Rejected/.test(el.textContent));
+    check("Rejected is red", !!el && /var\(--red\)/.test(el.innerHTML));
+    dom.window.close();
+  }
+
   console.log("\n-- In Press is a working phase, not a finished one --");
   {
     const dom = boot({ decision: "Accepted", phase: "Accepted / In Press" });
@@ -194,6 +207,24 @@ const toastText = (doc) => doc.getElementById("toast").textContent;
     check("...so it is NOT exempt from staleness",
       window.eval(`FRESHNESS_EXEMPT_PHASES.indexOf("Accepted / In Press")`) < 0);
     check("Published still is exempt", window.eval(`FRESHNESS_EXEMPT_PHASES.indexOf("Published")`) >= 0);
+    // William Lee 23 Nov; Adam approved 3 Dec: no idle timers in In Press, only overdue dated steps.
+    check("In Press with a step 20 days overdue is STALE",
+      window.eval(`(function(){ var d=new Date(Date.now()-21*86400000).toISOString().slice(0,10);
+        var f=freshness({id:"zz-od", phase:"Accepted / In Press", milestones:[{name:"Proofs", date:d, done:false}]});
+        return f && f.level; })()`) === "stale");
+    check("In Press with a step due next week is fresh",
+      window.eval(`(function(){ var d=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
+        var f=freshness({id:"zz-fu", phase:"Accepted / In Press", milestones:[{name:"Proofs", date:d, done:false}]});
+        return f && f.level; })()`) === "fresh");
+    check("In Press idle 61 days with no dated step is STALE (60-day backstop)",
+      window.eval(`(function(){ studyLastWork = studyLastWork || {}; studyLastWork["zz-idle"] = new Date(Date.now()-61*86400000).toISOString();
+        var f=freshness({id:"zz-idle", phase:"Accepted / In Press", milestones:[]}); return f && f.level; })()`) === "stale");
+    check("In Press idle 30 days with no dated step is not flagged",
+      window.eval(`(function(){ studyLastWork = studyLastWork || {}; studyLastWork["zz-idle2"] = new Date(Date.now()-30*86400000).toISOString();
+        var f=freshness({id:"zz-idle2", phase:"Accepted / In Press", milestones:[]}); return f ? f.level : null; })()`) === null);
+    check("Rejected tag shows only for a Rejected decision",
+      /Rejected/.test(window.eval(`rejectedTag({decision:"Rejected"}, true)`)) &&
+      window.eval(`rejectedTag({decision:"Major revision"}, true)`) === "");
     check("It appears in every design's phase list",
       window.eval(`Object.keys(TRACK_PHASES).every(function(k){ return TRACK_PHASES[k].indexOf("Accepted / In Press") > 0; })`) === true);
     check("...positioned between Submitted and Published",
