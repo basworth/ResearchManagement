@@ -650,19 +650,22 @@
 const DESIGNS = ["Prospective (Consented)", "Retrospective (Non-Consented)", "Basic Science / Exempt"];
 const DESIGN_SHORT = { "Prospective (Consented)": "Prospective", "Retrospective (Non-Consented)": "Retrospective", "Basic Science / Exempt": "Basic Science" };
 const TRACK_PHASES = {
-  "Prospective (Consented)": ["Concept", "Initiation", "Enrolling", "Data Collection", "Analysis", "Manuscript", "Submitted", "Revisions Required", "Accepted / In Press", "Published", "On Hold"],
+  // Follow-up and Closeout (3 Dec 2026): a trial that has stopped recruiting but is still collecting
+  // 1- and 2-year outcomes was indistinguishable from one still enrolling. "Data Collection" is
+  // retired from this track (no prospective study was in it) but stays in PHASES below.
+  "Prospective (Consented)": ["Concept", "Initiation", "Enrolling", "Follow-up", "Closeout / Data Lock", "Analysis", "Manuscript", "Submitted", "Revisions Required", "Accepted / In Press", "Published", "On Hold"],
   "Retrospective (Non-Consented)": ["Concept", "Initiation", "Data Extraction", "Analysis", "Manuscript", "Submitted", "Revisions Required", "Accepted / In Press", "Published", "On Hold"],
   "Basic Science / Exempt": ["Concept", "Initiation", "Experiments", "Analysis", "Manuscript", "Submitted", "Revisions Required", "Accepted / In Press", "Published", "On Hold"]
 };
 // Master ordered list of all phases (for pipeline display & sorting)
 const PHASES = [
   "Concept", "Initiation", "Enrolling", "Data Extraction", "Experiments", "Data Collection",
-  "Analysis", "Manuscript", "Submitted", "Revisions Required", "Accepted / In Press", "Published", "On Hold"
+  "Follow-up", "Closeout / Data Lock", "Analysis", "Manuscript", "Submitted", "Revisions Required", "Accepted / In Press", "Published", "On Hold"
 ];
 const PHASE_COLORS = {
   "Concept": "var(--text2)", "Initiation": "var(--orange)",
   "Enrolling": "var(--blue)", "Data Extraction": "var(--blue)", "Experiments": "var(--blue)",
-  "Data Collection": "var(--blue)",
+  "Data Collection": "var(--blue)", "Follow-up": "var(--blue)", "Closeout / Data Lock": "var(--blue)",
   "Analysis": "var(--purple)", "Manuscript": "var(--purple)",
   // Teal, not green: accepted is not published. The colour difference is the point — an accepted
   // paper still needs proofs chased, and it stays subject to the stale/rotten nagging that
@@ -725,15 +728,6 @@ const REVISION_DECISIONS = ["Minor revision", "Major revision"];
 function decisionWantsRevision(d) { return REVISION_DECISIONS.indexOf(d) >= 0; }
 // Terminal for THIS journal. Rejected is an endpoint for the submission, not for the paper —
 // which is exactly why recording it offers to file the round away and start a new one.
-// William Lee, 23 Nov 2026: "A red Rejected status for studies". Rejected is a journal decision,
-// not a phase (the paper goes on to another journal), so it shows as a red tag beside the phase
-// wherever the phase is shown, until the submission is filed away and the decision clears.
-function rejectedTag(s, pill) {
-  if (!s || s.decision !== "Rejected") return "";
-  return pill
-    ? ` <span class="wl-pill rejected-tag" style="background:var(--red)" title="Journal decision: Rejected">Rejected</span>`
-    : `<span class="badge rejected-tag" style="background:var(--red);flex:none" title="Journal decision: Rejected">Rejected</span>`;
-}
 function decisionIsFinal(d) { return d === "Accepted" || d === "Rejected" || d === "Transfer offered"; }
 // What phase a decision implies. Only ever offered, never applied on its own (Adam's call):
 // the real situation is often more complicated than a dropdown, and a tracker that overrides a
@@ -4852,7 +4846,7 @@ function studyCardHTML(s) {
         ${s.nickname ? `<div style="font-size:12px;font-weight:800;letter-spacing:.03em;color:var(--blue);text-transform:uppercase;margin-bottom:1px">${esc(s.nickname)}</div>` : ""}
         ${esc(s.title)}
       </h3>
-      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${rejectedTag(s)}
+      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>
     </div>
     <div class="chip-row">
       <span class="badge outline">${esc(DESIGN_SHORT[s.design] || "—")}</span>
@@ -5066,14 +5060,6 @@ const ROTTEN_DAYS = 28;
 // On Hold and Published are deliberately parked — silence there means the system is working, so
 // they're exempt. Everything else is fair game.
 const FRESHNESS_EXEMPT_PHASES = ["On Hold", "Published"];
-// Accepted / In Press (William Lee, 23 Nov 2026; approved by Adam 3 Dec): an accepted paper sits
-// with the journal for months and silence is normal, so the 7/14/28-day idle timers don't apply.
-// It only goes smelly/stale/rotten once a dated next step (proofs, a task) has passed undone,
-// counted from that date. Adam, 3 Dec: plus a slow 60-day idle backstop — no real work for 60
-// days is STALE, 120 is ROTTEN — so a paper with no dated step can't vanish forever.
-const DATE_ONLY_FRESHNESS_PHASES = ["Accepted / In Press"];
-const IN_PRESS_STALE_DAYS = 60;
-const IN_PRESS_ROTTEN_DAYS = 120;
 // "Touched" means the study row OR any of its tasks was saved, because ticking off a task is
 // unmistakably work on the study even though the study record itself didn't change. Timestamps
 // come from Supabase's own updated_at via remoteMeta — the same source the sync uses for conflict
@@ -5146,29 +5132,6 @@ function nextStepDate(s) {
 }
 function freshness(s) {
   if (!s || FRESHNESS_EXEMPT_PHASES.indexOf(s.phase || "") >= 0) return null;
-  if (DATE_ONLY_FRESHNESS_PHASES.indexOf(s.phase || "") >= 0) {
-    const RANK = { fresh: 0, smelly: 1, stale: 2, rotten: 3 };
-    let best = null;
-    const due = nextStepDate(s);
-    if (due) {
-      const overdue = Math.floor((Date.now() - new Date(due + "T23:59:59").getTime()) / 86400000);
-      const n = `next step was due ${fmtDate(due)}, still open (${overdue} days)`;
-      if (overdue < 0) best = { level: "fresh", days: 0, label: "", note: "", waitingUntil: due };
-      else if (overdue >= ROTTEN_DAYS) best = { level: "rotten", days: overdue, label: "ROTTEN", note: n, nextDue: due };
-      else if (overdue >= STALE_DAYS) best = { level: "stale", days: overdue, label: "STALE", note: n, nextDue: due };
-      else if (overdue >= SMELLY_DAYS) best = { level: "smelly", days: overdue, label: "SMELLY", note: n, nextDue: due };
-      else best = { level: "fresh", days: overdue, label: "", note: "" };
-    }
-    const at = lastWorkAt(s);
-    if (at) {
-      const idle = Math.floor((Date.now() - new Date(at).getTime()) / 86400000);
-      const n = `in press, no real work for ${idle} days`;
-      const idleF = idle >= IN_PRESS_ROTTEN_DAYS ? { level: "rotten", days: idle, label: "ROTTEN", note: n, nextDue: "" }
-        : idle >= IN_PRESS_STALE_DAYS ? { level: "stale", days: idle, label: "STALE", note: n, nextDue: "" } : null;
-      if (idleF && (!best || RANK[idleF.level] > RANK[best.level])) best = idleF;
-    }
-    return best;
-  }
   const at = lastWorkAt(s);
   // No timestamp means Team Sync has never seen it, not that it's ancient. Guessing "rotten" here
   // would light up the whole board the first time someone opens it offline.
@@ -5210,7 +5173,7 @@ function irbExpiryState(s) {
 // Studies that are actually exposed by a lapse — a finished study with an expired approval is
 // untidy, not dangerous, so it shouldn't compete for attention with one still enrolling.
 function irbExpiryMatters(s) {
-  const live = ["Initiation", "Enrolling", "Data Collection", "Data Extraction"];
+  const live = ["Initiation", "Enrolling", "Data Collection", "Data Extraction", "Follow-up", "Closeout / Data Lock"];
   return isProspective(s) && live.indexOf(s.phase || "") >= 0;
 }
 
@@ -5583,6 +5546,8 @@ const PHASE_SECTIONS = {
   "Initiation":         ["initiation", "notes", "tasks", "workingDocs", "grant"],
   "Enrolling":          ["enrollment", "notes", "tasks", "workingDocs", "milestones"],
   "Data Collection":    ["enrollment", "workingDocs", "notes", "tasks", "milestones"],
+  "Follow-up":          ["enrollment", "workingDocs", "notes", "tasks", "milestones"],
+  "Closeout / Data Lock": ["enrollment", "initiation", "workingDocs", "notes", "tasks", "milestones"],
   "Data Extraction":    ["workingDocs", "notes", "tasks", "milestones"],
   "Experiments":        ["workingDocs", "notes", "tasks", "milestones"],
   "Analysis":           ["workingDocs", "authors", "notes", "tasks", "milestones"],
@@ -7079,7 +7044,7 @@ function renderCv() {
         <div style="font-size:14.5px;font-weight:600;line-height:1.35">${esc(s.nickname || s.title)}</div>
         <div style="font-size:12px;color:var(--text2);margin-top:2px">${pos >= 0 ? `Author ${pos + 1} of ${of}` : "Team only"}${s.journal ? " · " + esc(s.journal) : ""}${m ? " · next: " + esc(m.name) + " " + fmtDate(m.date) : ""}</div>
       </div>
-      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"};flex:none">${esc(s.phase || "")}</span>${rejectedTag(s)}
+      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"};flex:none">${esc(s.phase || "")}</span>
     </div>`; };
   const tile = (n, l) => `<div class="card" style="flex:1;min-width:90px;margin:0;text-align:center;padding:10px 6px">
       <div style="font-size:24px;font-weight:800">${n}</div><div style="font-size:11.5px;color:var(--text2)">${esc(l)}</div></div>`;
@@ -7691,7 +7656,7 @@ function renderStudyDetail() {
             ${s.nickname ? `<div style="font-size:13px;font-weight:800;letter-spacing:.03em;color:var(--blue);text-transform:uppercase;margin-bottom:2px">${esc(s.nickname)}</div>` : ""}
             ${esc(s.title)}
           </h3>
-          <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><span class="badge" style="background:${PHASE_COLORS[s.phase]}">${esc(s.phase)}</span>${rejectedTag(s)}</span>
+          <span class="badge" style="background:${PHASE_COLORS[s.phase]}">${esc(s.phase)}</span>
         </div>
       </div>
     </div>
@@ -7732,7 +7697,7 @@ function renderStudyDetail() {
       // applicable trial is a publication problem you can't fix later, so say so here.
       if (!isProspective(s)) return "";
       const st = stageInfo(s, "ctgov").status;
-      const enrolling = ["Enrolling", "Data Collection"].indexOf(s.phase || "") >= 0;
+      const enrolling = ["Enrolling", "Data Collection", "Follow-up", "Closeout / Data Lock"].indexOf(s.phase || "") >= 0;
       if (!enrolling || st === "Passed" || st === "N/A") return "";
       return `<div style="margin-top:8px;font-size:12px;color:var(--orange);line-height:1.45">⚠︎ Enrolling without ClinicalTrials.gov registration marked as done. If this is an applicable clinical trial, registration was due before the first patient — journals can refuse a late-registered trial. Mark it N/A on the Initiation Checklist if it doesn't apply.</div>`;
     })()}
@@ -8566,7 +8531,7 @@ function visibleFilterSets(tab) {
 }
 function currentFilters(tab) {
   return tab === "worklist"
-    ? { status: worklistStatus === "all" ? "All" : worklistStatus === "going" ? "Stale and Rotten" : "Active", person: worklistPerson, phase: worklistPhaseFilter, design: worklistDesignFilter, search: worklistSearchQuery, columns: worklistColumns.slice(), layout: worklistLayout }
+    ? { status: worklistStatus === "all" ? "All" : worklistStatus === "going" ? "Stale and Rotten" : "Active", person: worklistPerson, phase: worklistPhaseFilter, design: worklistDesignFilter, search: worklistSearchQuery, columns: worklistColumns.slice(), layout: worklistLayout, type: worklistType }
     : { status: studyFilter, person: personFilter, phase: studyPhaseFilter, design: studyDesignFilter, search: studySearchQuery, tags: studyTagFilter.slice() };
 }
 function applyFilters(tab, f) {
@@ -8574,6 +8539,8 @@ function applyFilters(tab, f) {
   if (tab === "worklist") {
     worklistStatus = f.status === "All" ? "all" : (f.status === "Stale and Rotten" || f.status === "Going off") ? "going" : "active";
     worklistPerson = f.person || "mine";
+    // Saved views remember their study type too; ones saved before types existed show All.
+    setWorklistType(WL_TYPES.some(t => t.key === f.type) ? f.type : "all");
     worklistPhaseFilter = f.phase || "All phases";
     worklistDesignFilter = f.design || "All designs";
     worklistSearchQuery = f.search || "";
@@ -10545,7 +10512,12 @@ function bindSuggestions(root) {
 const WL_COLUMNS = [
   { key: "irb",        label: "ORA / IRB #" },
   { key: "irbStatus",  label: "IRB Status" },
+  { key: "irbExpiry",  label: "IRB Expires" },
   { key: "enrollment", label: "Enrollment" },
+  { key: "startup",    label: "Start-up" },
+  { key: "followup",   label: "Follow-up" },
+  { key: "nct",        label: "ClinicalTrials.gov" },
+  { key: "funding",    label: "Sponsor / Funding" },
   { key: "title",      label: "IRB Study Name" },
   { key: "nickname",   label: "Nickname" },
   { key: "design",     label: "Design" },
@@ -10554,21 +10526,54 @@ const WL_COLUMNS = [
   { key: "steps",      label: "Next Steps" },
   { key: "ask",        label: "Study Team", fixed: true }   // the chase button; always last
 ];
-const WL_DEFAULT_COLUMNS = WL_COLUMNS.filter(c => !c.fixed).map(c => c.key);
-let worklistColumns = WL_DEFAULT_COLUMNS.slice();
-try {
-  const saved = JSON.parse(localStorage.getItem("rt-wl-columns") || "null");
-  // Filtered against the current column list so a key retired in a later version can't leave
-  // someone with a blank table they have no obvious way to fix.
-  if (Array.isArray(saved)) {
-    const valid = saved.filter(k => WL_COLUMNS.some(c => c.key === k && !c.fixed));
-    if (valid.length) worklistColumns = valid;
-  }
-} catch (e) { /* corrupt or private mode — the default stands */ }
+// Three study types, three views (Adam, 3 Dec 2026: "different tabs for prospective clinical
+// trials vs basic science and retrospective clinical as the columns and phases are all
+// different"). One Worklist with a type switch rather than three top-level tabs: the tab bar is
+// full on a phone, and tasks, deadlines and the dashboard stay shared. Each view has its own
+// columns, remembered separately; studies sort themselves by their existing Design field.
+const WL_TYPES = [
+  { key: "clinical", label: "Clinical", design: "Prospective (Consented)" },
+  { key: "retro",    label: "Retrospective", design: "Retrospective (Non-Consented)" },
+  { key: "basic",    label: "Basic science", design: "Basic Science / Exempt" },
+  { key: "all",      label: "All", design: "" }
+];
+const WL_TYPE_DEFAULT_COLUMNS = {
+  clinical: ["irb", "irbStatus", "irbExpiry", "nickname", "phase", "enrollment", "startup", "followup", "nct", "funding", "note", "steps"],
+  retro:    ["irb", "irbStatus", "title", "nickname", "phase", "note", "steps"],
+  basic:    ["nickname", "title", "phase", "funding", "note", "steps"],
+  all:      ["irb", "irbStatus", "enrollment", "title", "nickname", "design", "phase", "note", "steps"]
+};
+let worklistType = "all";
+try { const t = localStorage.getItem("rt-wl-type"); if (WL_TYPES.some(x => x.key === t)) worklistType = t; } catch (e) { /* default stands */ }
+const WL_DEFAULT_COLUMNS = WL_TYPE_DEFAULT_COLUMNS.all.slice();
+function wlColumnsKey(type) { return type === "all" ? "rt-wl-columns" : "rt-wl-columns:" + type; }
+function loadWorklistColumns(type) {
+  const fallback = (WL_TYPE_DEFAULT_COLUMNS[type] || WL_DEFAULT_COLUMNS).slice();
+  try {
+    const saved = JSON.parse(localStorage.getItem(wlColumnsKey(type)) || "null");
+    // Filtered against the current column list so a key retired in a later version can't leave
+    // someone with a blank table they have no obvious way to fix.
+    if (Array.isArray(saved)) {
+      const valid = saved.filter(k => WL_COLUMNS.some(c => c.key === k && !c.fixed));
+      if (valid.length) return valid;
+    }
+  } catch (e) { /* corrupt or private mode — the default stands */ }
+  return fallback;
+}
+let worklistColumns = loadWorklistColumns(worklistType);
 function setWorklistColumns(keys) {
   // Never let the table end up with nothing in it.
-  worklistColumns = keys.length ? keys : WL_DEFAULT_COLUMNS.slice();
-  try { localStorage.setItem("rt-wl-columns", JSON.stringify(worklistColumns)); } catch (e) { /* non-fatal */ }
+  worklistColumns = keys.length ? keys : (WL_TYPE_DEFAULT_COLUMNS[worklistType] || WL_DEFAULT_COLUMNS).slice();
+  try { localStorage.setItem(wlColumnsKey(worklistType), JSON.stringify(worklistColumns)); } catch (e) { /* non-fatal */ }
+}
+function setWorklistType(type) {
+  worklistType = type;
+  try { localStorage.setItem("rt-wl-type", type); } catch (e) { /* non-fatal */ }
+  worklistColumns = loadWorklistColumns(type);
+  // The purpose-built layouts are prospective-only; leaving Clinical goes back to the table.
+  if (type !== "clinical" && worklistLayout !== "table") worklistLayout = "table";
+  worklistPhaseFilter = "All phases";
+  worklistDesignFilter = "All designs";
 }
 // The most recent note anyone wrote on this study, ignoring archived ones. Undated notes sort
 // last rather than first: a note with no date is almost always an old import, not today's news.
@@ -10616,6 +10621,11 @@ function renderWorkingList() {
     studies = studies.filter(x => goneOff(freshness(x)));
   }
   if (worklistSearchQuery) studies = studies.filter(s => studyMatchesSearch(s, worklistSearchQuery));
+  const wlTypeDef = WL_TYPES.find(t => t.key === worklistType) || WL_TYPES[3];
+  const typeCount = (t) => t.design ? studies.filter(s => (s.design || "") === t.design).length : studies.length;
+  const typeSegHTML = `<div class="seg wl-type" style="margin-bottom:10px">${WL_TYPES.map(t =>
+    `<button class="${t.key === worklistType ? "active" : ""}" data-wl-type="${t.key}">${esc(t.label)} <span style="opacity:.6;font-weight:600">${typeCount(t)}</span></button>`).join("")}</div>`;
+  if (wlTypeDef.design) studies = studies.filter(s => (s.design || "") === wlTypeDef.design);
   // Drop a phase/design selection that no longer matches anything, so the table can't end up
   // stuck on an empty view with no obvious way back.
   const wlPhases = PHASES.filter(p => studies.some(s => s.phase === p));
@@ -10633,6 +10643,11 @@ function renderWorkingList() {
     nickname: s => (s.nickname || s.title || "").toLowerCase(),
     design: s => (s.design || "").toLowerCase(),
     phase: s => PHASES.indexOf(s.phase),
+    irbExpiry: s => s.irbExpiry || "9999",
+    startup: s => { const d = initiationDone(s); return d.total ? d.passed / d.total : -1; },
+    followup: s => { const f = followUpTotals(s); return f.pct === null ? -1 : f.pct; },
+    nct: s => (s.nct || "").toLowerCase(),
+    funding: s => ((s.grant && s.grant.source) || "").toLowerCase(),
     steps: s => state.tasks.filter(t => t.studyId === s.id && !t.done).length,
     // Sorted by WHEN the note was written, not alphabetically by its text — "which studies have
     // been written about recently" is the question this column is really asked.
@@ -10669,7 +10684,7 @@ function renderWorkingList() {
 
   // Only the columns this view asks for, in the canonical order. See WL_COLUMNS.
   const cols = WL_COLUMNS.filter(c => !c.fixed && worklistColumns.indexOf(c.key) >= 0);
-  let html = `<div class="seg">
+  let html = typeSegHTML + `<div class="seg">
       <button class="${worklistStatus === "active" ? "active" : ""}" data-wl="active">Active</button>
       <button class="${worklistStatus === "going" ? "active" : ""}" data-wl="going">Going off</button>
       <button class="${worklistStatus === "all" ? "active" : ""}" data-wl="all">All</button>
@@ -10698,15 +10713,21 @@ function renderWorkingList() {
         ${wlPhases.map(p => `<option ${worklistPhaseFilter === p ? "selected" : ""}>${esc(p)}</option>`).join("")}
       </select>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
+    ${worklistType !== "all" ? "" : `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
       <span style="font-size:13px;font-weight:600;color:var(--text2)">Design</span>
       <select id="wl-design" style="${wlSelStyle}">
         <option ${worklistDesignFilter === "All designs" ? "selected" : ""}>All designs</option>
         ${wlDesigns.map(d => `<option ${worklistDesignFilter === d ? "selected" : ""}>${esc(d)}</option>`).join("")}
       </select>
-    </div>`;
+    </div>`}
+    ${worklistType !== "clinical" ? "" : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 4px 12px 4px">
+      ${[["table", "Table"], ["initiation", "Start-up board"], ["enrolling", "Enrolling & follow-up"]].map(([k, l]) =>
+        `<button class="mini-btn" data-wl-layout="${k}" style="margin:0;${worklistLayout === k ? "background:var(--blue);color:#fff" : ""}">${l}</button>`).join("")}
+    </div>`}`;
 
   const bindWorklistFilters = () => {
+    $main.querySelectorAll("[data-wl-type]").forEach(b => b.onclick = () => { setWorklistType(b.dataset.wlType); render(); });
+    $main.querySelectorAll("[data-wl-layout]").forEach(b => b.onclick = () => { worklistLayout = b.dataset.wlLayout; render(); });
     bindFilterSetsBar("worklist", (id) => { worklistViewId = id; });
     const colBtn = document.getElementById("wl-columns");
     if (colBtn) colBtn.onclick = openColumnPicker;
@@ -10752,7 +10773,7 @@ function renderWorkingList() {
         <div style="font-size:12px;color:var(--text2);line-height:1.5;margin:0 2px 8px 2px">Each cell shows the stage's status and the date it was submitted, or cleared once passed. <b>N/A</b> counts as cleared. Swipe sideways for more stages.</div>`;
     }
     $main.innerHTML = html;
-    $main.querySelectorAll(".seg button").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
+    $main.querySelectorAll(".seg button[data-wl]").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
       // Entering the tab sorts worst-first automatically; column headers still override it, and
       // leaving the tab drops the hidden sort so the other views aren't left ordered by a column
       // they don't show.
@@ -10776,7 +10797,7 @@ function renderWorkingList() {
   }
 
   if (worklistLayout === "enrolling") {
-    const rows = studies.filter(s => isProspective(s) && s.phase === "Enrolling");
+    const rows = studies.filter(s => isProspective(s) && ["Enrolling", "Follow-up", "Closeout / Data Lock"].indexOf(s.phase) >= 0);
     if (!rows.length) {
       html += `<div class="empty"><div class="big">▦</div>No prospective studies currently enrolling${worklistPerson === "mine" ? " for you" : ""}.<br><span style="font-size:13px">Switch Who to All Projects, or check the Phase filter.</span></div>`;
     } else {
@@ -10842,7 +10863,7 @@ function renderWorkingList() {
       html += `<div style="font-size:12px;color:var(--text2);line-height:1.5;margin:0 2px 8px 2px">Follow-up is tracked as counts per timepoint, not per patient — no subject-level data is stored here. Anything below 80% complete is flagged.</div>`;
     }
     $main.innerHTML = html;
-    $main.querySelectorAll(".seg button").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
+    $main.querySelectorAll(".seg button[data-wl]").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
       // Entering the tab sorts worst-first automatically; column headers still override it, and
       // leaving the tab drops the hidden sort so the other views aren't left ordered by a column
       // they don't show.
@@ -10867,7 +10888,7 @@ function renderWorkingList() {
         ? `<div class="empty"><div class="big">✅</div>Nothing has gone off.<br><span style="font-size:13px">Every active study has had real work in the last ${SMELLY_DAYS} days, or is waiting on a dated next step.</span></div>`
         : `<div class="empty"><div class="big">▦</div>No ${worklistStatus === "all" ? "" : "active "}studies yet.<br>Tap <b>+</b> to add one.</div>`);
     $main.innerHTML = html;
-    $main.querySelectorAll(".seg button").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
+    $main.querySelectorAll(".seg button[data-wl]").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
       // Entering the tab sorts worst-first automatically; column headers still override it, and
       // leaving the tab drops the hidden sort so the other views aren't left ordered by a column
       // they don't show.
@@ -10936,12 +10957,29 @@ function renderWorkingList() {
       case "irb":        return `<td>${s.irb ? esc(s.irb) : `<span style="color:var(--text2)">—</span>`}</td>`;
       case "irbStatus":  return `<td><span class="wl-pill" style="background:${IRB_STATUS_COLORS[s.irbStatus] || "var(--text2)"}">${esc(s.irbStatus || "—")}</span></td>`;
       case "enrollment": return `<td>${enrollCell(s)}</td>`;
+      case "irbExpiry": {
+        if (!s.irbExpiry) return `<td><span style="color:var(--text2)">—</span></td>`;
+        const ie = irbExpiryState(s);
+        return `<td style="white-space:nowrap;${ie && ie.level !== "ok" ? "color:" + ie.color + ";font-weight:700" : ""}">${esc(fmtDate(s.irbExpiry))}</td>`;
+      }
+      case "startup": {
+        const d = initiationDone(s);
+        if (!d.total) return `<td><span style="color:var(--text2)">—</span></td>`;
+        return `<td><span class="wl-pill" style="background:${d.passed === d.total ? "var(--green)" : "var(--orange)"}">${d.passed}/${d.total}</span></td>`;
+      }
+      case "followup": {
+        const f = followUpTotals(s);
+        if (!f.rows.length) return `<td><span style="color:var(--text2)">—</span></td>`;
+        return `<td style="white-space:nowrap;${f.pct !== null && f.pct < 80 ? "color:var(--orange);font-weight:700" : ""}">${f.pct === null ? "—" : f.pct + "%"}<div style="font-size:11px;color:var(--text2)">${f.rows.length} timepoint${f.rows.length === 1 ? "" : "s"}</div></td>`;
+      }
+      case "nct":        return `<td style="white-space:nowrap">${s.nct ? esc(s.nct) : (isProspective(s) && (() => { const st = stageInfo(s, "ctgov").status; return st === "N/A"; })() ? `<span style="color:var(--text2)">N/A</span>` : `<span style="color:var(--text2)">—</span>`)}</td>`;
+      case "funding":    return `<td>${(s.grant && s.grant.source) ? esc(s.grant.source) : `<span style="color:var(--text2)">—</span>`}</td>`;
       case "title":      return `<td class="wl-title">${esc(s.title)}</td>`;
       // The staleness tag rides with the nickname, so it needs somewhere else to go when that
       // column is switched off — otherwise turning off Nickname silently hides STALE and ROTTEN.
       case "nickname":   return `<td class="wl-name">${esc(s.nickname || "—")}${rotCell(s)}</td>`;
       case "design":     return `<td><span class="badge outline" style="font-size:11px">${esc(DESIGN_SHORT[s.design] || "—")}</span></td>`;
-      case "phase":      return `<td><span class="wl-pill" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${rejectedTag(s, true)}${worklistColumns.indexOf("nickname") < 0 ? rotCell(s) : ""}</td>`;
+      case "phase":      return `<td><span class="wl-pill" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${worklistColumns.indexOf("nickname") < 0 ? rotCell(s) : ""}</td>`;
       case "note":       return `<td>${noteCell(s)}</td>`;
       case "steps":      return `<td class="wl-steps">${stepsCell(s)}</td>`;
       default:           return `<td></td>`;
@@ -10983,7 +11021,7 @@ function renderWorkingList() {
     })()}</div>`;
 
   $main.innerHTML = html;
-  $main.querySelectorAll(".seg button").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
+  $main.querySelectorAll(".seg button[data-wl]").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
       // Entering the tab sorts worst-first automatically; column headers still override it, and
       // leaving the tab drops the hidden sort so the other views aren't left ordered by a column
       // they don't show.
@@ -14916,6 +14954,9 @@ function balloonNews() {
     { since: 9, tab: "studies", sel: ['nav.tabbar [data-tab="studies"]'], title: "Study overviews",
       what: "Open a study to see its <b>Overview</b>: what we're asking, why it matters, where it stands and what's next, written from the research meetings forwarded to the tracker.",
       custom: "Tap <b>Edit</b> to change the wording; your edit is kept when the overview is refreshed after later meetings." },
+    { since: 16, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Clinical, Retrospective, Basic science",
+      what: "The Worklist now splits by study type, each with its own columns. <b>Clinical</b> shows IRB expiry, enrollment, start-up progress, follow-up, ClinicalTrials.gov and sponsor, plus the Start-up board and Enrolling & follow-up views. Prospective studies also gain two phases: <b>Follow-up</b> and <b>Closeout / Data Lock</b>.",
+      custom: "Pick a type at the top of the Worklist. Each type remembers its own columns — change them with <b>Columns</b>." },
     { since: 15, sel: ['#help-btn'], title: "Check your fixes",
       what: "When something you reported has been fixed, a bell with a number appears next to the ? at the top. Tap it to see what was done.",
       custom: "Try it, then tap <b>Works</b> — or <b>Still broken</b> to reopen it and tell Adam what's still wrong." },
