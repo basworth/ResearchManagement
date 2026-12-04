@@ -37,7 +37,9 @@ const IRB_STEPS = (Deno.env.get("IRB_EXPIRY_DAYS") ?? "90,60,30")
   .split(",").map((n) => parseInt(n.trim(), 10)).filter((n) => n > 0).sort((a, b) => b - a);
 // Phases where a lapse actually exposes you. A published study with an expired approval is
 // untidy; one still enrolling is a reportable problem.
-const LIVE_PHASES = ["Initiation", "Enrolling", "Data Collection", "Data Extraction"];
+// Follow-up and Closeout added 3 Dec 2026: a trial still collecting outcomes is still running on
+// its IRB approval, so a lapse there matters as much as while enrolling.
+const LIVE_PHASES = ["Initiation", "Enrolling", "Data Collection", "Data Extraction", "Follow-up", "Closeout / Data Lock"];
 
 const ROSTER_ID = "00000000-0000-0000-0000-000000000001";
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, x-cron-secret, apikey, x-client-info, x-supabase-api-version" };
