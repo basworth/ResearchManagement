@@ -17,7 +17,7 @@ export function setStudies(list: any[]) { STUDIES = list || []; }
 // so improving the parser re-reads everything it looked at before and got nothing from — otherwise
 // a message read by an older, dumber version stays permanently misjudged, which is exactly what
 // happened to the first Arthroscopy confirmation.
-export const PARSER_VERSION = 11;
+export const PARSER_VERSION = 12;
 
 // ---------- Protected health information ----------
 // The tracker is deliberately study-level and holds no PHI. A forwarded email might, so it is
@@ -130,8 +130,10 @@ export function matchStudyFromText(text) {
     if (s) return { study: s, basis: bySender.basis };
   }
   const normText = t.replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2014]/g, "-").replace(/\s+/g, " ");
+  // Papers last: an IRB number in an email is about the protocol, not one of the papers sharing it.
+  const ordered = studies.filter(s => !s.protocolId).concat(studies.filter(s => s.protocolId));
   const tryField = (field, label, minLen) => {
-    for (const s of studies) {
+    for (const s of ordered) {
       const v = String(s[field] || "").trim();
       if (!v || v.length < (minLen || 4)) continue;
       // Escaped: IRB numbers and tracking IDs contain characters that are regex syntax. Spacing and
@@ -150,6 +152,8 @@ export function matchStudyFromText(text) {
       || tryField("nct", "ClinicalTrials.gov number", 6)
       // Title before nickname: a full IRB title appearing in an email is unambiguous, whereas a
       // nickname like "Meniscus" could be any of several studies or just a word in a sentence.
+      // The manuscript title first: it is what a journal quotes, and the IRB title rarely is.
+      || tryField("manuscriptTitle", "manuscript title", 12)
       || tryField("title", "study title", 12);
   if (named) return named;
   const taught = matchByHint(t, "words");
@@ -233,7 +237,7 @@ function matchByDistinctiveWords(text) {
   // How many studies use each word, so rarity can be weighed.
   const docFreq = new Map();
   const perStudy = studies.map(s => {
-    const toks = matchTokens((s.title || "") + " " + (s.nickname || ""));
+    const toks = matchTokens((s.title || "") + " " + (s.manuscriptTitle || "") + " " + (s.nickname || ""));
     toks.forEach(w => docFreq.set(w, (docFreq.get(w) || 0) + 1));
     return { study: s, toks };
   });
