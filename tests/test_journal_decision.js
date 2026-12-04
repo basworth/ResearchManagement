@@ -171,16 +171,14 @@ const toastText = (doc) => doc.getElementById("toast").textContent;
     dom.window.close();
   }
 
-  console.log("\n-- Accepted offers the In Press phase, not Published --");
+  // Since 4 Dec 2026 (William Lee; agreed by Adam) Accepted moves at once, with Undo, instead of
+  // offering the box. See test_accepted_moves_phase.js.
+  console.log("\n-- Accepted moves straight to In Press, not Published --");
   {
     const dom = boot({ decision: "Awaiting decision", phase: "Submitted" });
     let doc = await openStudy(dom);
     doc = await setDecision(dom, doc, "Accepted");
-    const offer = doc.getElementById("phase-offer-yes");
-    check("It suggests Accepted / In Press", /Accepted \/ In Press/.test(offer.textContent), offer.textContent);
-    check("...not Published", !/Published/.test(offer.textContent), offer.textContent);
-    offer.click();
-    await wait(250);
+    check("No offer box for Accepted", !doc.getElementById("phase-offer-yes"));
     check("Phase becomes Accepted / In Press", study(dom).phase === "Accepted / In Press", study(dom).phase);
     dom.window.close();
   }
