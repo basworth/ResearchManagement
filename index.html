@@ -728,6 +728,15 @@ const REVISION_DECISIONS = ["Minor revision", "Major revision"];
 function decisionWantsRevision(d) { return REVISION_DECISIONS.indexOf(d) >= 0; }
 // Terminal for THIS journal. Rejected is an endpoint for the submission, not for the paper —
 // which is exactly why recording it offers to file the round away and start a new one.
+// William Lee, 23 Nov 2026: "A red Rejected status for studies". Rejected is a journal decision,
+// not a phase (the paper goes on to another journal), so it shows as a red tag beside the phase
+// wherever the phase is shown, until the submission is filed away and the decision clears.
+function rejectedTag(s, pill) {
+  if (!s || s.decision !== "Rejected") return "";
+  return pill
+    ? ` <span class="wl-pill rejected-tag" style="background:var(--red)" title="Journal decision: Rejected">Rejected</span>`
+    : `<span class="badge rejected-tag" style="background:var(--red);flex:none" title="Journal decision: Rejected">Rejected</span>`;
+}
 function decisionIsFinal(d) { return d === "Accepted" || d === "Rejected" || d === "Transfer offered"; }
 // What phase a decision implies. Only ever offered, never applied on its own (Adam's call):
 // the real situation is often more complicated than a dropdown, and a tracker that overrides a
@@ -4846,7 +4855,7 @@ function studyCardHTML(s) {
         ${s.nickname ? `<div style="font-size:12px;font-weight:800;letter-spacing:.03em;color:var(--blue);text-transform:uppercase;margin-bottom:1px">${esc(s.nickname)}</div>` : ""}
         ${esc(s.title)}
       </h3>
-      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>
+      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${rejectedTag(s)}
     </div>
     <div class="chip-row">
       <span class="badge outline">${esc(DESIGN_SHORT[s.design] || "—")}</span>
@@ -5060,6 +5069,14 @@ const ROTTEN_DAYS = 28;
 // On Hold and Published are deliberately parked — silence there means the system is working, so
 // they're exempt. Everything else is fair game.
 const FRESHNESS_EXEMPT_PHASES = ["On Hold", "Published"];
+// Accepted / In Press (William Lee, 23 Nov 2026; approved by Adam 3 Dec): an accepted paper sits
+// with the journal for months and silence is normal, so the 7/14/28-day idle timers don't apply.
+// It only goes smelly/stale/rotten once a dated next step (proofs, a task) has passed undone,
+// counted from that date. Adam, 3 Dec: plus a slow 60-day idle backstop — no real work for 60
+// days is STALE, 120 is ROTTEN — so a paper with no dated step can't vanish forever.
+const DATE_ONLY_FRESHNESS_PHASES = ["Accepted / In Press"];
+const IN_PRESS_STALE_DAYS = 60;
+const IN_PRESS_ROTTEN_DAYS = 120;
 // "Touched" means the study row OR any of its tasks was saved, because ticking off a task is
 // unmistakably work on the study even though the study record itself didn't change. Timestamps
 // come from Supabase's own updated_at via remoteMeta — the same source the sync uses for conflict
@@ -5132,6 +5149,29 @@ function nextStepDate(s) {
 }
 function freshness(s) {
   if (!s || FRESHNESS_EXEMPT_PHASES.indexOf(s.phase || "") >= 0) return null;
+  if (DATE_ONLY_FRESHNESS_PHASES.indexOf(s.phase || "") >= 0) {
+    const RANK = { fresh: 0, smelly: 1, stale: 2, rotten: 3 };
+    let best = null;
+    const due = nextStepDate(s);
+    if (due) {
+      const overdue = Math.floor((Date.now() - new Date(due + "T23:59:59").getTime()) / 86400000);
+      const n = `next step was due ${fmtDate(due)}, still open (${overdue} days)`;
+      if (overdue < 0) best = { level: "fresh", days: 0, label: "", note: "", waitingUntil: due };
+      else if (overdue >= ROTTEN_DAYS) best = { level: "rotten", days: overdue, label: "ROTTEN", note: n, nextDue: due };
+      else if (overdue >= STALE_DAYS) best = { level: "stale", days: overdue, label: "STALE", note: n, nextDue: due };
+      else if (overdue >= SMELLY_DAYS) best = { level: "smelly", days: overdue, label: "SMELLY", note: n, nextDue: due };
+      else best = { level: "fresh", days: overdue, label: "", note: "" };
+    }
+    const at = lastWorkAt(s);
+    if (at) {
+      const idle = Math.floor((Date.now() - new Date(at).getTime()) / 86400000);
+      const n = `in press, no real work for ${idle} days`;
+      const idleF = idle >= IN_PRESS_ROTTEN_DAYS ? { level: "rotten", days: idle, label: "ROTTEN", note: n, nextDue: "" }
+        : idle >= IN_PRESS_STALE_DAYS ? { level: "stale", days: idle, label: "STALE", note: n, nextDue: "" } : null;
+      if (idleF && (!best || RANK[idleF.level] > RANK[best.level])) best = idleF;
+    }
+    return best;
+  }
   const at = lastWorkAt(s);
   // No timestamp means Team Sync has never seen it, not that it's ancient. Guessing "rotten" here
   // would light up the whole board the first time someone opens it offline.
@@ -7044,7 +7084,7 @@ function renderCv() {
         <div style="font-size:14.5px;font-weight:600;line-height:1.35">${esc(s.nickname || s.title)}</div>
         <div style="font-size:12px;color:var(--text2);margin-top:2px">${pos >= 0 ? `Author ${pos + 1} of ${of}` : "Team only"}${s.journal ? " · " + esc(s.journal) : ""}${m ? " · next: " + esc(m.name) + " " + fmtDate(m.date) : ""}</div>
       </div>
-      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"};flex:none">${esc(s.phase || "")}</span>
+      <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"};flex:none">${esc(s.phase || "")}</span>${rejectedTag(s)}
     </div>`; };
   const tile = (n, l) => `<div class="card" style="flex:1;min-width:90px;margin:0;text-align:center;padding:10px 6px">
       <div style="font-size:24px;font-weight:800">${n}</div><div style="font-size:11.5px;color:var(--text2)">${esc(l)}</div></div>`;
@@ -7656,7 +7696,7 @@ function renderStudyDetail() {
             ${s.nickname ? `<div style="font-size:13px;font-weight:800;letter-spacing:.03em;color:var(--blue);text-transform:uppercase;margin-bottom:2px">${esc(s.nickname)}</div>` : ""}
             ${esc(s.title)}
           </h3>
-          <span class="badge" style="background:${PHASE_COLORS[s.phase]}">${esc(s.phase)}</span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><span class="badge" style="background:${PHASE_COLORS[s.phase]}">${esc(s.phase)}</span>${rejectedTag(s)}</span>
         </div>
       </div>
     </div>
@@ -10979,7 +11019,7 @@ function renderWorkingList() {
       // column is switched off — otherwise turning off Nickname silently hides STALE and ROTTEN.
       case "nickname":   return `<td class="wl-name">${esc(s.nickname || "—")}${rotCell(s)}</td>`;
       case "design":     return `<td><span class="badge outline" style="font-size:11px">${esc(DESIGN_SHORT[s.design] || "—")}</span></td>`;
-      case "phase":      return `<td><span class="wl-pill" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${worklistColumns.indexOf("nickname") < 0 ? rotCell(s) : ""}</td>`;
+      case "phase":      return `<td><span class="wl-pill" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${rejectedTag(s, true)}${worklistColumns.indexOf("nickname") < 0 ? rotCell(s) : ""}</td>`;
       case "note":       return `<td>${noteCell(s)}</td>`;
       case "steps":      return `<td class="wl-steps">${stepsCell(s)}</td>`;
       default:           return `<td></td>`;
