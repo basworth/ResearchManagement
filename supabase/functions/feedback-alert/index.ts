@@ -22,7 +22,8 @@ const SMTP_PORT = Number(Deno.env.get("SMTP_PORT") ?? "465");
 const FROM_NAME = Deno.env.get("REMINDER_FROM_NAME") ?? "MOR Research Tracker";
 const TO = Deno.env.get("FEEDBACK_TO") ?? "adam.yanke@rushortho.com";
 
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info, x-supabase-api-version" };
+const CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, x-cron-secret, apikey, x-client-info, x-supabase-api-version" };
 const json = (b: unknown, s = 200) =>
   new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) =>
@@ -33,6 +34,13 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   let smtp: SMTPClient | null = null;
   try {
+    // "Your fix is live" (Adam, 4 Dec 2026: marking done, the bell and the email, all automated once
+    // it's fixed). The scheduled sweep calls this with the cron secret; it emails the person who
+    // filed every report marked done that hasn't been told yet, then stamps it so nobody is told twice.
+    if (req.headers.get("x-cron-secret")) {
+      if (!CRON_SECRET || req.headers.get("x-cron-secret") !== CRON_SECRET) return json({ error: "Bad secret" }, 401);
+      return await sweepFixed();
+    }
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
     if (!token) return json({ error: "Not signed in" }, 401);
 
@@ -106,3 +114,47 @@ Deno.serve(async (req) => {
     if (smtp) { try { await smtp.close(); } catch { /* already closed */ } }
   }
 });
+
+async function sweepFixed(): Promise<Response> {
+  const db = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const { data: rows, error } = await db.from("feedback").select("*")
+    .eq("status", "done").is("fixed_notified_at", null).not("author_email", "is", null).limit(20);
+  if (error) return json({ error: error.message }, 500);
+  if (!rows || !rows.length) return json({ ok: true, sent: 0 });
+  const smtp = new SMTPClient({
+    connection: { hostname: SMTP_HOST, port: SMTP_PORT, tls: true, auth: { username: SMTP_USER, password: SMTP_PASSWORD } },
+  });
+  let sent = 0;
+  try {
+    for (const row of rows) {
+      const first = String(row.author_name ?? "").trim().split(/\s+/)[0] || "there";
+      const what = String(row.body ?? "").replace(/\s+/g, " ").trim();
+      const short = what.length > 60 ? what.slice(0, 57) + "…" : what;
+      const link = SITE_URL.replace(/\/$/, "") + "/?fixes=1";
+      const html = `
+        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:560px">
+          <div style="font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:#34c759;font-weight:700">Fixed and live</div>
+          <h1 style="font-size:19px;margin:6px 0 14px 0">Hi ${esc(first)}, what you ${row.kind === "problem" ? "reported" : "suggested"} is now in the tracker</h1>
+          <div style="font-size:12px;color:#8e8e93;font-weight:700;margin:0 0 4px">YOU WROTE</div>
+          <div style="border:1px solid #e5e5ea;border-radius:11px;padding:14px 16px;font-size:14px;line-height:1.6;white-space:pre-wrap;margin-bottom:12px">${esc(row.body)}</div>
+          <div style="font-size:12px;color:#8e8e93;font-weight:700;margin:0 0 4px">WHAT CHANGED</div>
+          <div style="border:1px solid #34c759;border-radius:11px;padding:14px 16px;font-size:14.5px;line-height:1.6;white-space:pre-wrap">${esc(row.resolution || "It's been fixed.")}</div>
+          <p style="font-size:14px;line-height:1.55;margin:16px 0 0 0">Please give it a try. In the tracker, the bell at the top shows this fix: tap <b>Works</b>, or <b>Still broken</b> and say what's wrong.</p>
+          <p style="margin:16px 0 0 0"><a href="${link}" style="background:#0a84ff;color:#fff;text-decoration:none;font-weight:600;font-size:14.5px;padding:10px 18px;border-radius:9px;display:inline-block">Check the fix</a></p>
+          <p style="font-size:11.5px;color:#8e8e93;line-height:1.45;margin-top:20px">Sent because you used ${row.kind === "problem" ? '"Something\'s wrong"' : '"Suggest a change"'} in the tracker. Reply to this message to reach Adam.</p>
+        </div>`;
+      try {
+        await smtp.send({
+          from: `${FROM_NAME} <${SMTP_USER}>`, to: String(row.author_email), replyTo: TO,
+          subject: "Fixed: " + short,
+          html: html.replace(/\s*\n\s*/g, " ").replace(/ {2,}/g, " "),
+          content: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+        } as never);
+        await db.from("feedback").update({ fixed_notified_at: new Date().toISOString() }).eq("id", row.id);
+        sent++;
+      } catch (e) { console.error("fixed email failed for", row.id, e); }
+    }
+  } finally { try { await smtp.close(); } catch { /* closed */ } }
+  console.log(`feedback-alert sweep: ${sent} fixed email(s) sent`);
+  return json({ ok: true, sent });
+}
