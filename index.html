@@ -3738,6 +3738,30 @@ function canSeeStudy(s) {
   return namesIManage().some(n => studyInvolvesPerson(s, n));
 }
 function studyById(id) { return state.studies.find(s => s.id === id); }
+// Protocols and papers (Adam, 4 Dec 2026): one IRB protocol often produces several papers — the
+// MISHA trial, Integrative PFI → Dejour and Segmentation. The protocol is a study like any other
+// (formal IRB title, IRB #, status, expiry, enrollment); each paper is its own study with its own
+// manuscript title, phase, journal and decisions, linked by protocolId and inheriting the IRB facts.
+function protocolOf(s) {
+  if (!s || !s.protocolId || s.protocolId === s.id) return null;
+  const p = studyById(s.protocolId);
+  return p && p.id !== s.id ? p : null;
+}
+function papersOf(s) { return s ? (state.studies || []).filter(x => x.protocolId === s.id && x.id !== s.id) : []; }
+// A paper shows its protocol's IRB number and status unless it carries its own.
+function irbFieldOf(s, key) {
+  if (!s) return "";
+  if (s[key] && !(key === "irbStatus" && s[key] === "Not Submitted" && protocolOf(s))) return s[key];
+  const p = protocolOf(s);
+  return p ? (p[key] || "") : (s[key] || "");
+}
+function studyLab(s) { return ((s && remoteMeta[s.id]) || {}).workspace || myWorkspace; }
+// Studies a paper can hang off: same lab, not itself a paper, and not the paper itself.
+function protocolChoices(s) {
+  return (state.studies || []).filter(x => x.id !== s.id && !x.protocolId && studyLab(x) === studyLab(s)
+    && !papersOf(s).some(c => c.id === x.id))
+    .sort((a, b) => (a.nickname || a.title || "").localeCompare(b.nickname || b.title || ""));
+}
 function isActive(s) { return s.phase !== "Published" && s.phase !== "On Hold"; }
 // True if `name` is the PI, appears in the free-text Team field, or is assigned to any task
 // on this study. Used to power the Studies list "Mine" / other-researcher filter.
@@ -4854,6 +4878,7 @@ function studyCardHTML(s) {
       <h3 style="flex:1;min-width:0">
         ${s.nickname ? `<div style="font-size:12px;font-weight:800;letter-spacing:.03em;color:var(--blue);text-transform:uppercase;margin-bottom:1px">${esc(s.nickname)}</div>` : ""}
         ${esc(s.title)}
+        ${protocolOf(s) ? `<div style="font-size:12px;font-weight:600;color:var(--text2);margin-top:2px">↳ paper from ${esc(protocolOf(s).nickname || protocolOf(s).title)}</div>` : ""}
       </h3>
       <span class="badge" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${rejectedTag(s)}
     </div>
@@ -6257,6 +6282,7 @@ function manuscriptBodyHTML(s) {
   const showRevision = decisionWantsRevision(d);
   const prior = Array.isArray(s.priorSubmissions) ? s.priorSubmissions : [];
   return `
+    ${plainFieldRow("Manuscript title", "ms-title", s.manuscriptTitle, { placeholder: "Title as submitted — usually not the IRB title" })}
     ${plainFieldRow("Journal", "ms-journal", s.journal, { list: "dl-journals-ms", placeholder: "e.g. AJSM, Arthroscopy" })}
     <datalist id="dl-journals-ms">${JOURNALS.map(j => `<option value="${esc(j)}">`).join("")}</datalist>
     ${plainFieldRow("Submitted on", "ms-submitted-date", s.submittedDate, { type: "date" })}
@@ -7636,7 +7662,7 @@ function renderStudyDetail() {
     meetingNotes: meetingNotes.length > 0,
     milestones: milestones.length > 0,
     abstracts: abstracts.length > 0 || linkedAbstractMeetings.length > 0,
-    manuscript: !!(s.journal || s.submittedDate || s.journalTrackingId || s.revisionsReceivedDate
+    manuscript: !!(s.manuscriptTitle || s.journal || s.submittedDate || s.journalTrackingId || s.revisionsReceivedDate
       || s.revisionsDeadline || s.decision || (s.priorSubmissions || []).length
       || slotEntries(s, "submitted").length || anyRevisionDocs(s)),
     publication: !!s.publication,
@@ -7695,6 +7721,7 @@ function renderStudyDetail() {
           <h3 style="font-size:20px;font-weight:800;line-height:1.25">
             ${s.nickname ? `<div style="font-size:13px;font-weight:800;letter-spacing:.03em;color:var(--blue);text-transform:uppercase;margin-bottom:2px">${esc(s.nickname)}</div>` : ""}
             ${esc(s.title)}
+            ${s.manuscriptTitle && s.manuscriptTitle !== s.title ? `<div style="font-size:13.5px;font-weight:600;color:var(--text2);margin-top:4px;line-height:1.35">Manuscript: ${esc(s.manuscriptTitle)}</div>` : ""}
           </h3>
           <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><span class="badge" style="background:${PHASE_COLORS[s.phase]}">${esc(s.phase)}</span>${rejectedTag(s)}</span>
         </div>
@@ -7711,7 +7738,7 @@ function renderStudyDetail() {
       ${s.journalTrackingId ? `<br><b>Tracking ID:</b> ${esc(s.journalTrackingId)}` : ""}
       ${s.revisionsReceivedDate ? `<br><b>Revisions received:</b> ${fmtDate(s.revisionsReceivedDate)}` : ""}
       ${s.revisionsDeadline ? `<br><b>Revisions due:</b> ${fmtDate(s.revisionsDeadline)}` : ""}
-      ${s.irb ? `<br><b>IRB #:</b> ${esc(s.irb)}` : ""}
+      ${irbFieldOf(s, "irb") ? `<br><b>IRB #:</b> ${esc(irbFieldOf(s, "irb"))}${!s.irb && protocolOf(s) ? ` <span style="font-size:12px">(from its protocol)</span>` : ""}` : ""}
       ${s.nct ? `<br><b>ClinicalTrials.gov:</b> <a href="https://clinicaltrials.gov/study/${encodeURIComponent(s.nct)}" target="_blank" rel="noopener" style="color:var(--blue)">${esc(s.nct)}</a>` : ""}
       ${s.start ? `<br><b>Started:</b> ${fmtDate(s.start)}` : ""}
     </div>
@@ -7741,8 +7768,32 @@ function renderStudyDetail() {
       if (!enrolling || st === "Passed" || st === "N/A") return "";
       return `<div style="margin-top:8px;font-size:12px;color:var(--orange);line-height:1.45">⚠︎ Enrolling without ClinicalTrials.gov registration marked as done. If this is an applicable clinical trial, registration was due before the first patient — journals can refuse a late-registered trial. Mark it N/A on the Initiation Checklist if it doesn't apply.</div>`;
     })()}
-    ${s.phase === "Submitted" ? `<div style="font-size:12px;color:var(--orange);line-height:1.4;margin-top:10px">⚠︎ Make sure the Title above matches the manuscript title exactly as submitted to the journal.</div>` : ""}
+    ${s.phase === "Submitted" && !s.manuscriptTitle ? `<div style="font-size:12px;color:var(--orange);line-height:1.4;margin-top:10px">⚠︎ Add the manuscript title exactly as submitted (Manuscript Submission section), so journal emails find this study.</div>` : ""}
   </div>
+  ${(() => {
+    const p = protocolOf(s);
+    if (!p) return "";
+    return `<div class="card" data-open-protocol="${esc(p.id)}" style="cursor:pointer;border-left:3px solid var(--blue);padding:11px 13px">
+      <div style="font-size:11px;font-weight:700;color:var(--blue);letter-spacing:.4px">PAPER FROM PROTOCOL</div>
+      <div style="font-size:14.5px;font-weight:700;margin-top:2px">${esc(p.nickname || p.title)} ›</div>
+      <div style="font-size:12.5px;color:var(--text2);margin-top:2px">${[p.irb ? "IRB " + p.irb : "", p.irbStatus || "", p.irbExpiry ? "expires " + fmtDate(p.irbExpiry) : "", p.phase || ""].filter(Boolean).map(esc).join(" · ")}</div>
+    </div>`;
+  })()}
+  ${(() => {
+    if (protocolOf(s)) return "";
+    const kids = papersOf(s).sort((a, b) => PHASES.indexOf(a.phase) - PHASES.indexOf(b.phase));
+    // Offered on any study with an IRB number or papers already: that is what a protocol is.
+    if (!kids.length && !s.irb) return "";
+    return `<div class="card" style="padding:11px 13px">
+      <div style="font-size:11px;font-weight:700;color:var(--text2);letter-spacing:.4px;margin-bottom:6px">PAPERS FROM THIS PROTOCOL${kids.length ? " · " + kids.length : ""}</div>
+      ${kids.map(k => `<div class="milestone-row" data-open-paper="${esc(k.id)}" style="cursor:pointer;gap:8px">
+          <div style="flex:1;min-width:0;font-size:14px;line-height:1.35"><b>${esc(k.nickname || k.manuscriptTitle || k.title)}</b>${k.journal ? `<div style="font-size:12px;color:var(--text2)">${esc(k.journal)}${k.decision ? " · " + esc(k.decision) : ""}</div>` : ""}</div>
+          <span class="badge" style="background:${PHASE_COLORS[k.phase] || "var(--text2)"};flex:none">${esc(k.phase || "")}</span>
+        </div>`).join("")}
+      ${kids.length ? "" : `<div style="font-size:12.5px;color:var(--text2);line-height:1.45;margin-bottom:6px">When a paper comes out of this protocol's data, add it here. It gets its own manuscript title, phase and journal, and shares this IRB.</div>`}
+      <button class="mini-btn" id="add-paper-btn" style="margin-top:6px">+ Add paper from this protocol</button>
+    </div>`;
+  })()}
   ${(() => {
     // The whole review, here, not a signpost to Settings. Settings is where you go to change a
     // setting; news about a study belongs on the study, and anything that makes you navigate to
@@ -7905,6 +7956,14 @@ function renderStudyDetail() {
   $main.innerHTML = html;
   document.getElementById("back-btn").onclick = () => { detailStudyId = null; render(); };
   document.getElementById("edit-study-btn").onclick = () => openStudyForm(s);
+  $main.querySelectorAll("[data-open-protocol],[data-open-paper]").forEach(el => el.onclick = () => {
+    openStudy(el.dataset.openProtocol || el.dataset.openPaper); render(); window.scrollTo(0, 0);
+  });
+  const addPaperBtn = document.getElementById("add-paper-btn");
+  if (addPaperBtn) addPaperBtn.onclick = () => openStudyForm(null, (id) => { openStudy(id); render(); window.scrollTo(0, 0); }, {
+    guided: false,
+    template: { protocolId: s.id, pi: s.pi || "", team: (s.team || []).slice(), design: s.design, phase: "Analysis", irb: "", irbStatus: "", tags: (s.tags || []).slice ? (s.tags || []).slice() : s.tags }
+  });
   bindStudyOverview(s);
   document.querySelectorAll("[data-edit-tags]").forEach(a => a.onclick = (e) => { e.preventDefault(); openTagSheet(a.dataset.editTags); });
   document.querySelectorAll("[data-accept-tags]").forEach(a => a.onclick = (e) => {
@@ -8270,6 +8329,7 @@ function renderStudyDetail() {
 
 
   // Manuscript submission tracking (own section, see manuscriptBodyHTML)
+  bindPlainFieldRow($main, "ms-title", s, "manuscriptTitle");
   bindPlainFieldRow($main, "ms-journal", s, "journal");
   bindPlainFieldRow($main, "ms-submitted-date", s, "submittedDate");
   bindPlainFieldRow($main, "ms-tracking-id", s, "journalTrackingId");
@@ -8685,7 +8745,7 @@ function bindFilterSetsBar(tab, setActive) {
 // so improving the parser re-reads everything it looked at before and got nothing from — otherwise
 // a message read by an older, dumber version stays permanently misjudged, which is exactly what
 // happened to the first Arthroscopy confirmation.
-const PARSER_VERSION = 11;
+const PARSER_VERSION = 12;
 
 // ---------- Protected health information ----------
 // The tracker is deliberately study-level and holds no PHI. A forwarded email might, so it is
@@ -8798,8 +8858,10 @@ function matchStudyFromText(text) {
     if (s) return { study: s, basis: bySender.basis };
   }
   const normText = t.replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2014]/g, "-").replace(/\s+/g, " ");
+  // Papers last: an IRB number in an email is about the protocol, not one of the papers sharing it.
+  const ordered = studies.filter(s => !s.protocolId).concat(studies.filter(s => s.protocolId));
   const tryField = (field, label, minLen) => {
-    for (const s of studies) {
+    for (const s of ordered) {
       const v = String(s[field] || "").trim();
       if (!v || v.length < (minLen || 4)) continue;
       // Escaped: IRB numbers and tracking IDs contain characters that are regex syntax. Spacing and
@@ -8818,6 +8880,8 @@ function matchStudyFromText(text) {
       || tryField("nct", "ClinicalTrials.gov number", 6)
       // Title before nickname: a full IRB title appearing in an email is unambiguous, whereas a
       // nickname like "Meniscus" could be any of several studies or just a word in a sentence.
+      // The manuscript title first: it is what a journal quotes, and the IRB title rarely is.
+      || tryField("manuscriptTitle", "manuscript title", 12)
       || tryField("title", "study title", 12);
   if (named) return named;
   const taught = matchByHint(t, "words");
@@ -8901,7 +8965,7 @@ function matchByDistinctiveWords(text) {
   // How many studies use each word, so rarity can be weighed.
   const docFreq = new Map();
   const perStudy = studies.map(s => {
-    const toks = matchTokens((s.title || "") + " " + (s.nickname || ""));
+    const toks = matchTokens((s.title || "") + " " + (s.manuscriptTitle || "") + " " + (s.nickname || ""));
     toks.forEach(w => docFreq.set(w, (docFreq.get(w) || 0) + 1));
     return { study: s, toks };
   });
@@ -10994,8 +11058,8 @@ function renderWorkingList() {
   };
   const cellFor = (s, key) => {
     switch (key) {
-      case "irb":        return `<td>${s.irb ? esc(s.irb) : `<span style="color:var(--text2)">—</span>`}</td>`;
-      case "irbStatus":  return `<td><span class="wl-pill" style="background:${IRB_STATUS_COLORS[s.irbStatus] || "var(--text2)"}">${esc(s.irbStatus || "—")}</span></td>`;
+      case "irb":        return `<td>${irbFieldOf(s, "irb") ? esc(irbFieldOf(s, "irb")) : `<span style="color:var(--text2)">—</span>`}</td>`;
+      case "irbStatus":  { const v = irbFieldOf(s, "irbStatus"); return `<td><span class="wl-pill" style="background:${IRB_STATUS_COLORS[v] || "var(--text2)"}">${esc(v || "—")}</span></td>`; }
       case "enrollment": return `<td>${enrollCell(s)}</td>`;
       case "irbExpiry": {
         if (!s.irbExpiry) return `<td><span style="color:var(--text2)">—</span></td>`;
@@ -12936,7 +13000,7 @@ function openStudyForm(existing, onCreated, opts) {
   opts = opts || {};
   const guided = opts.guided !== undefined ? !!opts.guided : !existing;
   if (blockOfflineEdit(existing ? "Editing a study" : "Adding a study")) return;
-  const s = existing || { id: uid(), title: "", nickname: "", pi: "", team: "", design: "Prospective (Consented)", phase: "Concept", priority: "Medium", irb: "", irbStatus: "Not Submitted", start: todayStr(), notes: "", journal: "", submittedDate: "", journalTrackingId: "", revisionsReceivedDate: "", revisionsDeadline: "", milestones: [] };
+  const s = existing || Object.assign({ id: uid(), title: "", nickname: "", pi: "", team: "", design: "Prospective (Consented)", phase: "Concept", priority: "Medium", irb: "", irbStatus: "Not Submitted", start: todayStr(), notes: "", journal: "", submittedDate: "", journalTrackingId: "", revisionsReceivedDate: "", revisionsDeadline: "", milestones: [] }, opts.template || {});
   if (!s.grant) s.grant = { enabled: false, amount: "", source: "", awardDate: "", balance: "", expirationDate: "", balanceUpdatedDate: "" };
   editingRef = existing ? { kind: "study", id: s.id, baseline: remoteMeta[s.id] ? remoteMeta[s.id].updated_at : null } : null;
   const wzStep = (n, q) => guided ? `<div data-wz-step="${n}" data-wz-q="${esc(q)}">` : "";
@@ -13002,7 +13066,14 @@ function openStudyForm(existing, onCreated, opts) {
          Edit Study. See renderStudyDetail(). -->
     ${wzEnd}${wzStep(4, "IRB, registration, funding and a first task")}
     <div class="fgroup">
-      <div class="frow"><label>ORA / IRB #</label><input id="f-irb" placeholder="Protocol #, Exempt, or N/A" value="${esc(s.irb || "")}"></div>
+      <div class="frow"><label>Paper from</label>
+        <select id="f-protocol">
+          <option value="">— its own study (not a paper from another protocol) —</option>
+          ${protocolChoices(s).map(x => `<option value="${esc(x.id)}" ${x.id === s.protocolId ? "selected" : ""}>${esc((x.nickname || x.title || "").slice(0, 60))}${x.irb ? " · " + esc(x.irb) : ""}</option>`).join("")}
+        </select>
+      </div>
+      <div style="font-size:12px;color:var(--text2);line-height:1.45;padding:0 14px 10px">Pick the IRB protocol this paper's data comes from. It then shows that protocol's IRB #, status and expiry, and the protocol lists it under Papers.</div>
+      <div class="frow"><label>ORA / IRB #</label><input id="f-irb" placeholder="Protocol #, Exempt, or N/A — blank for a paper" value="${esc(s.irb || "")}"></div>
       <div class="frow"><label>IRB status</label>${selectHTML("f-irbstatus", IRB_STATUSES, s.irbStatus || "Not Submitted")}</div>
       <div class="frow"><label>IRB expires</label><input id="f-irb-expiry" type="date" value="${esc(s.irbExpiry || "")}"></div>
       <div class="frow"><label>NCT number</label><input id="f-nct" placeholder="NCT01234567" value="${esc(s.nct || "")}"></div>
@@ -13042,6 +13113,7 @@ function openStudyForm(existing, onCreated, opts) {
         nct: document.getElementById("f-nct").value.trim(),
         start: document.getElementById("f-start").value,
         tags: tagPickerValue(document.getElementById("sheet"), "f"),
+        protocolId: (document.getElementById("f-protocol") || {}).value || "",
         // `notes` is deliberately absent: notes now live in s.noteEntries, edited inline in
         // the study page's Notes section. The old blob is left untouched on existing records.
       });
@@ -14997,6 +15069,9 @@ function balloonNews() {
     { since: 16, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Clinical, Retrospective, Basic science",
       what: "The Worklist now splits by study type, each with its own columns. <b>Clinical</b> shows IRB expiry, enrollment, start-up progress, follow-up, ClinicalTrials.gov and sponsor, plus the Start-up board and Enrolling & follow-up views. Prospective studies also gain two phases: <b>Follow-up</b> and <b>Closeout / Data Lock</b>.",
       custom: "Pick a type at the top of the Worklist. Each type remembers its own columns — change them with <b>Columns</b>." },
+    { since: 17, tab: "studies", sel: ['nav.tabbar [data-tab="studies"]'], title: "Papers from one protocol",
+      what: "A study's Title is now its formal IRB title, and the <b>Manuscript title</b> (in Manuscript Submission) is the title as submitted. One IRB protocol can have several <b>papers</b>, each with its own manuscript title, phase and journal, sharing the protocol's IRB #, status and expiry.",
+      custom: "Open a protocol and tap <b>+ Add paper from this protocol</b>, or link an existing paper with <b>Edit Study → Paper from</b>." },
     { since: 15, sel: ['#help-btn'], title: "Check your fixes",
       what: "When something you reported has been fixed, a bell with a number appears next to the ? at the top. Tap it to see what was done.",
       custom: "Try it, then tap <b>Works</b> — or <b>Still broken</b> to reopen it and tell Adam what's still wrong." },
