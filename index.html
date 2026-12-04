@@ -2375,6 +2375,8 @@ let pendingStudyId = authLinkParam("study");
 let pendingUpdateId = authLinkParam("update");
 // Task reminder emails link each task as ?task=<id> (11 Nov 2026) — opens its study with the task up.
 let pendingTaskId = authLinkParam("task");
+// "Your fix is live" emails link as ?fixes=1 (4 Dec 2026) — opens the Fixes-to-check sheet.
+let pendingFixes = !!authLinkParam("fixes");
 let focusUpdateId = "";
 // A dead link carries no session, so there is nothing to set a password against. Offering the
 // password box anyway would fail on save and read as a second, unrelated fault.
@@ -15462,6 +15464,7 @@ async function loadMyFixes() {
       .order("resolved_at", { ascending: false });
     if (error) throw error;
     myFixes = data || [];
+    if (pendingFixes) { pendingFixes = false; if (myFixes.length) setTimeout(openMyFixesSheet, 300); }
   } catch (e) {
     // An older database without migration 022 has no confirmation column: no bell, nothing broken.
     myFixes = [];
