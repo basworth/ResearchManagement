@@ -17,7 +17,7 @@ export function setStudies(list: any[]) { STUDIES = list || []; }
 // so improving the parser re-reads everything it looked at before and got nothing from — otherwise
 // a message read by an older, dumber version stays permanently misjudged, which is exactly what
 // happened to the first Arthroscopy confirmation.
-export const PARSER_VERSION = 12;
+export const PARSER_VERSION = 13;
 
 // ---------- Protected health information ----------
 // The tracker is deliberately study-level and holds no PHI. A forwarded email might, so it is
@@ -341,10 +341,18 @@ function readPlanFromNote(note, offeredTo) {
   return (next || decision) ? { next, decision } : null;
 }
 
+// Whether recording an acceptance should carry the study to Accepted / In Press. Not from On Hold
+// (someone parked it on purpose), and never backwards from Published.
+function acceptedShouldMove(s) {
+  return !!s && ["Accepted / In Press", "Published", "On Hold"].indexOf(s.phase || "") < 0;
+}
 // ---------- What is this email telling us? ----------
 const DECISION_PATTERNS = [
   { re: /\b(?:major revision|revise and resubmit|major revisions? (?:are )?required)\b/i, decision: "Major revision" },
   { re: /\b(?:minor revision|minor revisions? (?:are )?required)\b/i,                     decision: "Minor revision" },
+  // Conditional acceptance (ASMAR, MISHA 6-month paper, 4 Dec 2026): "acceptance will be based on
+  // your completing satisfactory revisions". Not an acceptance yet; recorded as a minor revision.
+  { re: /\b(?:acceptance (?:will be|is) (?:based on|contingent (?:up)?on|conditional (?:up)?on|subject to)[^.]{0,40}revisions?|accept(?:ed|ance)? (?:pending|subject to|conditional (?:up)?on) (?:minor |satisfactory )?revisions?)\b/i, decision: "Minor revision" },
   { re: /\b(?:we are pleased to (?:accept|inform)|has been accepted|accepted for publication)\b/i, decision: "Accepted" },
   { re: /\b(?:we regret|unable to accept|has been rejected|decline(?:d)? (?:to publish|your))\b/i,  decision: "Rejected" }
 ];
@@ -696,8 +704,11 @@ export function readEmail(text, subject) {
     if (dec && s.decision !== dec.decision) {
       // Never safe. A decision drives which fields the manuscript section even shows, and a parser
       // that reads "we regret we cannot offer minor revisions" backwards would be expensive.
-      changes.push(proposal("decision", "Journal decision", dec.decision, false,
-        "the email reads like a " + dec.decision.toLowerCase()));
+      const pr = proposal("decision", "Journal decision", dec.decision, false,
+        "the email reads like a " + dec.decision.toLowerCase());
+      // One approval records the acceptance AND moves the study (William Lee, 4 Dec 2026).
+      if (dec.decision === "Accepted" && acceptedShouldMove(s)) pr.alsoPhase = "Accepted / In Press";
+      changes.push(pr);
     }
     const dueM = /\b(?:revisions?|revised manuscript|response)[^.\n]{0,40}?\b(?:due|by|no later than|within)\b[^.\n]{0,30}?([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})/i.exec(body);
     if (dueM) {
@@ -899,5 +910,11 @@ export function applyChangeTo(s, c, env) {
   // an email could silently reshape a study. The offer still appears next time someone opens the
   // manuscript section and changes it themselves.
   if (c.field === "decision" && c.to && c.to !== "Awaiting decision" && !s.decisionDate) s.decisionDate = todayStr();
+  // ...except an approved acceptance, which carries its status move with it (see readEmail).
+  if (c.field === "decision" && c.to === "Accepted" && c.alsoPhase && acceptedShouldMove(s)) {
+    const was = s.phase || "";
+    s.phase = c.alsoPhase;
+    return { field: c.field, label: c.label, from: before || "", to: c.to + " · status " + c.alsoPhase + (was ? " (was " + was + ")" : ""), phaseFrom: was };
+  }
   return { field: c.field, label: c.label, from: before || "", to: c.to };
 }
