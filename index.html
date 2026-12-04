@@ -6189,7 +6189,20 @@ function bindDecisionRow(root, s) {
     render();
 
     const suggested = DECISION_SUGGESTS_PHASE[picked];
-    if (suggested && s.phase !== suggested && s.phase !== "On Hold") {
+    // Accepted moves the study straight away, with Undo (William Lee, 4 Dec 2026; agreed by Adam).
+    // An acceptance leaves nothing to weigh up, unlike a revision, which keeps the box below.
+    if (picked === "Accepted" && acceptedShouldMove(s)) {
+      const prev = s.phase;
+      s.phase = "Accepted / In Press";
+      pendingPhaseOffer = null;
+      upsertStudy(s);
+      render();
+      toastAction("Accepted — moved to Accepted / In Press", "Undo", () => {
+        s.phase = prev; upsertStudy(s); render(); toast(`Back in ${prev}. The decision is still recorded.`);
+      });
+      return;
+    }
+    if (suggested && s.phase !== suggested && s.phase !== "On Hold" && picked !== "Accepted") {
       // Deliberately NOT a toast. A toast fades after a few seconds, so recording a decision and
       // then looking away meant the offer was gone before it was read — and the study sat in the
       // wrong phase with nothing left on screen to say so. This sits on the study until one of
@@ -8745,7 +8758,7 @@ function bindFilterSetsBar(tab, setActive) {
 // so improving the parser re-reads everything it looked at before and got nothing from — otherwise
 // a message read by an older, dumber version stays permanently misjudged, which is exactly what
 // happened to the first Arthroscopy confirmation.
-const PARSER_VERSION = 12;
+const PARSER_VERSION = 13;
 
 // ---------- Protected health information ----------
 // The tracker is deliberately study-level and holds no PHI. A forwarded email might, so it is
@@ -9069,10 +9082,18 @@ function readPlanFromNote(note, offeredTo) {
   return (next || decision) ? { next, decision } : null;
 }
 
+// Whether recording an acceptance should carry the study to Accepted / In Press. Not from On Hold
+// (someone parked it on purpose), and never backwards from Published.
+function acceptedShouldMove(s) {
+  return !!s && ["Accepted / In Press", "Published", "On Hold"].indexOf(s.phase || "") < 0;
+}
 // ---------- What is this email telling us? ----------
 const DECISION_PATTERNS = [
   { re: /\b(?:major revision|revise and resubmit|major revisions? (?:are )?required)\b/i, decision: "Major revision" },
   { re: /\b(?:minor revision|minor revisions? (?:are )?required)\b/i,                     decision: "Minor revision" },
+  // Conditional acceptance (ASMAR, MISHA 6-month paper, 4 Dec 2026): "acceptance will be based on
+  // your completing satisfactory revisions". Not an acceptance yet; recorded as a minor revision.
+  { re: /\b(?:acceptance (?:will be|is) (?:based on|contingent (?:up)?on|conditional (?:up)?on|subject to)[^.]{0,40}revisions?|accept(?:ed|ance)? (?:pending|subject to|conditional (?:up)?on) (?:minor |satisfactory )?revisions?)\b/i, decision: "Minor revision" },
   { re: /\b(?:we are pleased to (?:accept|inform)|has been accepted|accepted for publication)\b/i, decision: "Accepted" },
   { re: /\b(?:we regret|unable to accept|has been rejected|decline(?:d)? (?:to publish|your))\b/i,  decision: "Rejected" }
 ];
@@ -9424,8 +9445,11 @@ function readEmail(text, subject) {
     if (dec && s.decision !== dec.decision) {
       // Never safe. A decision drives which fields the manuscript section even shows, and a parser
       // that reads "we regret we cannot offer minor revisions" backwards would be expensive.
-      changes.push(proposal("decision", "Journal decision", dec.decision, false,
-        "the email reads like a " + dec.decision.toLowerCase()));
+      const pr = proposal("decision", "Journal decision", dec.decision, false,
+        "the email reads like a " + dec.decision.toLowerCase());
+      // One approval records the acceptance AND moves the study (William Lee, 4 Dec 2026).
+      if (dec.decision === "Accepted" && acceptedShouldMove(s)) pr.alsoPhase = "Accepted / In Press";
+      changes.push(pr);
     }
     const dueM = /\b(?:revisions?|revised manuscript|response)[^.\n]{0,40}?\b(?:due|by|no later than|within)\b[^.\n]{0,30}?([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})/i.exec(body);
     if (dueM) {
@@ -9627,6 +9651,12 @@ function applyChangeTo(s, c, env) {
   // an email could silently reshape a study. The offer still appears next time someone opens the
   // manuscript section and changes it themselves.
   if (c.field === "decision" && c.to && c.to !== "Awaiting decision" && !s.decisionDate) s.decisionDate = todayStr();
+  // ...except an approved acceptance, which carries its status move with it (see readEmail).
+  if (c.field === "decision" && c.to === "Accepted" && c.alsoPhase && acceptedShouldMove(s)) {
+    const was = s.phase || "";
+    s.phase = c.alsoPhase;
+    return { field: c.field, label: c.label, from: before || "", to: c.to + " · status " + c.alsoPhase + (was ? " (was " + was + ")" : ""), phaseFrom: was };
+  }
   return { field: c.field, label: c.label, from: before || "", to: c.to };
 }
 
@@ -10025,7 +10055,7 @@ function suggestionCardHTML(g) {
       ${g.changes.map(c => `<label class="frow" style="gap:10px;cursor:pointer;border-bottom:none;padding:5px 0;align-items:flex-start">
         <input type="checkbox" class="sugg-pick" data-sugg="${esc(g.id)}" data-field="${esc(c.field)}" checked style="flex:0;width:20px;height:20px;margin-top:2px">
         <span style="flex:1;min-width:0;font-size:14px">
-          ${esc(c.label)} → <b>${esc(c.to)}</b>
+          ${esc(c.label)} → <b>${esc(c.to)}</b>${c.alsoPhase ? ` and status → <b>${esc(c.alsoPhase)}</b>` : ""}
           <div style="font-size:11.5px;color:var(--text2);margin-top:2px">${esc(c.why)}</div>
         </span>
       </label>`).join("")}
