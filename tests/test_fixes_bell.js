@@ -44,6 +44,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   check("the bell hides when nothing is left", btn.style.display === "none");
   const mig = fs.readFileSync(PROJECT + "/supabase/migrations/022-feedback-confirmation.sql", "utf8");
   check("only the author can answer, only once it's done", /author_id is distinct from auth\.uid\(\)/.test(mig) && /status <> 'done'/.test(mig));
+  // "Your fix is live" email links as ?fixes=1 (4 Dec 2026): the sheet opens by itself.
+  d.getElementById("sheet-close") && d.getElementById("sheet-close").click();
+  w.eval(`pendingFixes = true; myFixes = [];`); await w.eval("loadMyFixes()"); await wait(400);
+  check("?fixes=1 opens the fixes sheet on arrival", /Date box jumps|Only one study/.test(d.getElementById("sheet").textContent) && !w.eval("pendingFixes"));
+  const fa = (() => { try { return fs.readFileSync(PROJECT + "/supabase/functions/feedback-alert/index.ts", "utf8"); } catch (e) { return ""; } })();
+  if (fa) check("feedback-alert emails the reporter once a fix is done, once", /sweepFixed/.test(fa) && /fixed_notified_at/.test(fa) && /\?fixes=1/.test(fa));
   console.log(`\n${fail ? "FAILED" : "ALL CLEAR"} — ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();
