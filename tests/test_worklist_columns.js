@@ -142,7 +142,9 @@ const toastText = (doc) => doc.getElementById("toast").textContent;
     await wait(250);
     const picks = [...doc.querySelectorAll(".wl-col-pick")];
     check("Every column is offered", picks.length >= 9, picks.length);
-    check("...all ticked to begin with", picks.every(c => c.checked));
+    // Since 3 Dec each study type has its own default set; the All view starts with its own.
+    const defaults = win.eval("WL_TYPE_DEFAULT_COLUMNS[worklistType]");
+    check("...this view's defaults ticked to begin with", picks.filter(c => c.checked).length === defaults.length);
     // Keep only nickname, phase and note.
     picks.forEach(c => { c.checked = ["nickname", "phase", "note"].indexOf(c.dataset.key) >= 0; });
     doc.getElementById("sheet-save").click();

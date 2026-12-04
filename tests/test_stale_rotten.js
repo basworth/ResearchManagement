@@ -189,7 +189,8 @@ const rowOf = (id) => doc.querySelector(`tr[data-open-study="${id}"]`);
   console.log("\n-- The three buttons are wired up --");
   window.eval('worklistStatus = "going"; render();');
   await wait(200);
-  const segs = Array.from(doc.querySelectorAll(".seg button")).map(b => [b.dataset.wl, b.className]);
+  // Only the status buttons — since 3 Dec the Worklist also has a study-type row ([data-wl-type]).
+  const segs = Array.from(doc.querySelectorAll(".seg button[data-wl]")).map(b => [b.dataset.wl, b.className]);
   check("Three segments offered", segs.length === 3, segs);
   check("...in the order Active, Going off, All",
     segs.map(x => x[0]).join(",") === "active,going,all", segs.map(x => x[0]));
