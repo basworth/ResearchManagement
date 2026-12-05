@@ -20,7 +20,10 @@ const { makeMockSupabase } = require(__dirname + "/supabase_mock.js");
 const html = fs.readFileSync(PROJECT + "/research-tracker.html", "utf8");
 const DAY = 86400000;
 const ago = (n) => new Date(Date.now() - n * DAY).toISOString();
-const dayAgo = (n) => ago(n).slice(0, 10);
+// The calendar date n days ago in the LOCAL time zone. Due dates are "end of that day, locally" in
+// the app, so taking the UTC date here broke every US evening (after 6 pm Central the UTC date is
+// already tomorrow, and a 9-day-old milestone read as 7 days overdue).
+const dayAgo = (n) => { const d = new Date(Date.now() - n * DAY); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const now = new Date().toISOString();
 const study = (id, extra) => ({ id, kind: "study", updated_at: now, workspace: "sports-yanke",
   data: Object.assign({ id, title: "Study " + id, pi: "Adam Yanke", team: ["Adam Yanke"], phase: "Analysis", milestones: [] }, extra || {}) });
