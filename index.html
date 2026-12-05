@@ -783,6 +783,13 @@ function decisionWantsRevision(d) { return REVISION_DECISIONS.indexOf(d) >= 0; }
 // William Lee, 23 Nov 2026: "A red Rejected status for studies". Rejected is a journal decision,
 // not a phase (the paper goes on to another journal), so it shows as a red tag beside the phase
 // wherever the phase is shown, until the submission is filed away and the decision clears.
+// Worklist quick read (William Lee, 23 Nov 2026): a submitted paper's row says where it is and what
+// came back — "AJSM · Major revision" — without opening the study. Only once there's a journal.
+function worklistJournalLine(s) {
+  if (!s || !s.journal || ["Submitted", "Revisions Required", "Accepted / In Press"].indexOf(s.phase || "") < 0) return "";
+  const d = s.decision || "";
+  return `<div class="wl-journal" style="font-size:11.5px;color:var(--text2);margin-top:3px;white-space:nowrap">${esc(s.journal)}${d ? ` · <span style="color:${DECISION_COLORS[d] || "var(--text2)"};font-weight:700">${esc(d)}</span>` : ""}</div>`;
+}
 function rejectedTag(s, pill) {
   if (!s || s.decision !== "Rejected") return "";
   return pill
@@ -3797,6 +3804,31 @@ function studyById(id) { return state.studies.find(s => s.id === id); }
 // MISHA trial, Integrative PFI → Dejour and Segmentation. The protocol is a study like any other
 // (formal IRB title, IRB #, status, expiry, enrollment); each paper is its own study with its own
 // manuscript title, phase, journal and decisions, linked by protocolId and inheriting the IRB facts.
+// On the IRB (Adam, 5 Dec 2026): the people listed on the study's IRB application in the Rush
+// Research Portal (PI, coordinators, co-investigators, nurses, other staff). Stored as
+// s.irbStaff = [{ name, role }], refreshed from the portal; a paper uses its protocol's list.
+// The team line marks who is on it and flags anyone working on the study who isn't — someone
+// doing study work without being on the IRB is the thing worth catching.
+function irbStaffOf(s) {
+  if (!s) return [];
+  const own = Array.isArray(s.irbStaff) ? s.irbStaff : null;
+  if (own && own.length) return own;
+  const p = protocolOf(s);
+  return p && Array.isArray(p.irbStaff) ? p.irbStaff : [];
+}
+function isOnIrb(s, name) {
+  const key = canonName(name).toLowerCase();
+  return !!key && irbStaffOf(s).some(x => canonName(x.name).toLowerCase() === key);
+}
+function irbRoleShort(r) {
+  return String(r || "").replace(/^Principal Investigator$/, "PI").replace(/^Co-Investigators?$/, "Co-I").replace(/Study Coordinators?$/, "Coordinator").replace(/^Additional /, "").replace(/^Clinical Research /, "").replace(/s$/, "");
+}
+function irbBadge(s, name) {
+  if (!irbStaffOf(s).length) return "";
+  return isOnIrb(s, name)
+    ? ` <span title="Listed on the IRB" style="color:var(--green);font-weight:700;font-size:11px">✓ IRB</span>`
+    : ` <span title="Not listed on the IRB application in the Rush portal" style="color:var(--orange);font-weight:700;font-size:11px">not on IRB</span>`;
+}
 function protocolOf(s) {
   if (!s || !s.protocolId || s.protocolId === s.id) return null;
   const p = studyById(s.protocolId);
@@ -8023,7 +8055,8 @@ function renderStudyDetail() {
     <div class="meta" style="font-size:13.5px;color:var(--text2);margin-top:8px;line-height:1.6">
       ${s.pi ? `<b>PI:</b> ${esc(s.pi)}<br>` : ""}
       ${s.crcm ? `<b>CRCM:</b> ${esc(s.crcm)}<br>` : ""}
-      ${(s.team || []).length ? `<b>Team:</b> ${esc((s.team || []).join(", "))}<br>` : ""}
+      ${(s.team || []).length ? `<b>Team:</b> ${(s.team || []).map(n => esc(n) + irbBadge(s, n)).join(", ")}<br>` : ""}
+      ${irbStaffOf(s).length ? `<span style="font-size:12px">On the IRB per the Rush Research Portal${s.irbStaffAt || (protocolOf(s) || {}).irbStaffAt ? " (" + esc(fmtDate(s.irbStaffAt || protocolOf(s).irbStaffAt)) + ")" : ""}: ${irbStaffOf(s).map(x => esc(x.name) + (x.role ? ` <span style="opacity:.7">(${esc(irbRoleShort(x.role))})</span>` : "")).join(", ")}</span><br>` : ""}
       <b>Design:</b> ${esc(s.design || "—")} · <b>Priority:</b> <span style="color:${PRIORITY_COLORS[s.priority] || "inherit"}">${esc(s.priority || "Medium")}</span>
       ${s.journal ? `<br><b>Journal:</b> ${esc(s.journal)}` : ""}
       ${s.submittedDate ? `<br><b>Submitted on:</b> ${fmtDate(s.submittedDate)}` : ""}
@@ -11406,7 +11439,7 @@ function renderWorkingList() {
       // column is switched off — otherwise turning off Nickname silently hides STALE and ROTTEN.
       case "nickname":   return `<td class="wl-name">${esc(s.nickname || "—")}${rotCell(s)}</td>`;
       case "design":     return `<td><span class="badge outline" style="font-size:11px">${esc(DESIGN_SHORT[s.design] || "—")}</span></td>`;
-      case "phase":      return `<td><span class="wl-pill" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${rejectedTag(s, true)}${worklistColumns.indexOf("nickname") < 0 ? rotCell(s) : ""}</td>`;
+      case "phase":      return `<td><span class="wl-pill" style="background:${PHASE_COLORS[s.phase] || "var(--text2)"}">${esc(s.phase)}</span>${rejectedTag(s, true)}${worklistJournalLine(s)}${worklistColumns.indexOf("nickname") < 0 ? rotCell(s) : ""}</td>`;
       case "note":       return `<td>${noteCell(s)}</td>`;
       case "steps":      return `<td class="wl-steps">${stepsCell(s)}</td>`;
       default:           return `<td></td>`;
@@ -15394,6 +15427,9 @@ function balloonNews() {
     { since: 16, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Clinical, Retrospective, Basic science",
       what: "The Worklist now splits by study type, each with its own columns. <b>Clinical</b> shows IRB expiry, enrollment, start-up progress, follow-up, ClinicalTrials.gov and sponsor, plus the Start-up board and Enrolling & follow-up views. Prospective studies also gain two phases: <b>Follow-up</b> and <b>Closeout / Data Lock</b>.",
       custom: "Pick a type at the top of the Worklist. Each type remembers its own columns — change them with <b>Columns</b>." },
+    { since: 19, tab: "studies", sel: ['nav.tabbar [data-tab="studies"]'], title: "Who's on the IRB",
+      what: "A study's team now shows <b>✓ IRB</b> next to everyone listed on its IRB application in the Rush Research Portal, and <b>not on IRB</b> for anyone working on it who isn't. The full IRB staff list sits under the team.",
+      custom: "Someone doing study work should be on the IRB — the orange tag is your cue to add them with an amendment." },
     { since: 18, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Progress to first patient",
       what: "Worklist → Clinical → <b>Progress</b> shows each prospective study as a row of circles: IRB, coverage analysis, contract, SYNC, OnCore, SIV, first patient. A green check shows how long a stage took; a half circle shows how long it's been waiting. Once a study is enrolling it moves left as an enrollment bar.",
       custom: "Tap a circle for its dates and who held it — Rush, the study team or industry — with average, shortest and longest waits underneath." },
