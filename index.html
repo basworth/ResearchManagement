@@ -365,6 +365,58 @@
   .badge.outline { background: none !important; border: 1.5px solid var(--line); color: var(--text2); }
   .chip-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
+  /* Progress view (Worklist → Clinical → Progress, 4 Dec 2026) */
+  .pg-cols { display:grid; grid-template-columns: 300px 1fr; gap:14px; align-items:start; }
+  @media (max-width: 860px) { .pg-cols { grid-template-columns: 1fr; } .pg-cols .pg-enr { order:2; } }
+  .pg-card { background:var(--card); border-radius:14px; padding:13px 14px 10px; margin-bottom:14px; }
+  .pg-card h4 { font-size:12px; letter-spacing:.5px; text-transform:uppercase; color:var(--text2); margin:0 0 8px; font-weight:700; display:flex; justify-content:space-between; }
+  .pg-er { padding:8px 0; border-bottom:1px solid var(--line); cursor:pointer; }
+  .pg-er:last-child { border-bottom:none; }
+  .pg-er .t { display:flex; justify-content:space-between; gap:8px; font-size:14px; }
+  .pg-er .n { color:var(--text2); font-size:12.5px; white-space:nowrap; }
+  .pg-row { padding:11px 0 13px; border-bottom:1px solid var(--line); }
+  .pg-row:last-child { border-bottom:none; }
+  .pg-head { display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .pg-name { font-weight:800; font-size:15px; cursor:pointer; }
+  .pg-meta { color:var(--text2); font-size:12.5px; }
+  .pg-stuck { font-size:12px; font-weight:700; padding:2px 9px; border-radius:20px; color:#fff; white-space:nowrap; }
+  .pg-track { display:flex; align-items:flex-start; margin-top:10px; overflow-x:auto; padding-bottom:3px; }
+  .pg-st { flex:1 0 82px; display:flex; flex-direction:column; align-items:center; position:relative; min-width:82px; cursor:pointer; }
+  .pg-st::before { content:""; position:absolute; top:12px; left:-50%; width:100%; height:3px; background:var(--line); z-index:0; }
+  .pg-st:first-child::before { display:none; }
+  .pg-st.done::before, .pg-st.cur::before { background:var(--green); }
+  .pg-dot { width:26px; height:26px; border-radius:50%; border:3px solid var(--line); background:var(--card); z-index:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; color:#fff; }
+  .pg-st.done .pg-dot { background:var(--green); border-color:var(--green); }
+  .pg-st.cur .pg-dot { border-color:var(--orange); background:linear-gradient(90deg, var(--orange) 50%, transparent 50%); }
+  .pg-st.cur.late .pg-dot { border-color:var(--red); background:linear-gradient(90deg, var(--red) 50%, transparent 50%); }
+  .pg-st.na .pg-dot { border-style:dashed; }
+  .pg-st.sel .pg-dot { outline:3px solid var(--blue); outline-offset:2px; }
+  .pg-lbl { font-size:11px; text-align:center; margin-top:4px; line-height:1.25; font-weight:600; }
+  .pg-d { font-size:10.5px; color:var(--text2); text-align:center; margin-top:2px; white-space:nowrap; }
+  .pg-st.cur .pg-d { color:var(--orange); font-weight:700; } .pg-st.cur.late .pg-d { color:var(--red); }
+  .pg-strip { display:flex; gap:6px; margin-top:9px; flex-wrap:wrap; }
+  .pg-pw { flex:1 1 140px; background:var(--bg); border-radius:8px; padding:5px 9px; font-size:12px; display:flex; gap:6px; align-items:baseline; }
+  .pg-pw .pn { color:var(--text2); font-weight:600; white-space:nowrap; }
+  .pg-pw .mm { color:var(--text2); font-size:11px; }
+  .pg-sw { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; }
+  .pg-detail { display:none; margin-top:10px; background:var(--bg); border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.6; }
+  .pg-court { display:flex; height:12px; border-radius:6px; overflow:hidden; margin:8px 0 4px; gap:1px; }
+  .pg-key { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--text2); }
+  .pg-hand { width:100%; border-collapse:collapse; font-size:12px; margin-top:6px; }
+  .pg-hand td { padding:3px 6px 3px 0; vertical-align:top; border-top:1px solid var(--line); }
+  .pg-hand td:first-child, .pg-hand td:nth-child(3) { white-space:nowrap; color:var(--text2); }
+  .pg-hand td:nth-child(2) { white-space:nowrap; }
+  .pg-hand tr.lg td { font-weight:700; }
+  .pg-hand tr.pre td { color:var(--text2); font-style:italic; }
+  .pg-who { width:100%; border-collapse:collapse; font-size:13.5px; }
+  .pg-who th { text-align:left; font-size:11px; color:var(--text2); font-weight:700; text-transform:uppercase; padding:4px 6px 6px 0; }
+  .pg-who td { padding:7px 6px 7px 0; border-top:1px solid var(--line); }
+  .pg-chart .r { display:grid; grid-template-columns: 130px 1fr 110px; gap:10px; align-items:center; margin:6px 0; font-size:13px; }
+  .pg-chart .lane { height:14px; background:var(--line); border-radius:4px; position:relative; overflow:hidden; }
+  .pg-chart .lane > div { position:absolute; top:0; bottom:0; left:0; border-radius:4px; }
+  .pg-chart .avg { background:var(--blue); }
+  .pg-chart .open { background:repeating-linear-gradient(45deg, var(--orange) 0 6px, rgba(255,149,0,.55) 6px 12px); }
+  .pg-chart .v { color:var(--text2); font-size:12px; text-align:right; white-space:nowrap; }
   .progressbar { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 4px; }
   .progressbar > div { height: 100%; border-radius: 3px; background: var(--blue); transition: width .3s; }
 
@@ -1499,7 +1551,7 @@ function setFieldSub(field, on) {
 function daysUntil(d) { return Math.round((new Date(d + "T00:00:00") - new Date(todayStr() + "T00:00:00")) / 864e5); }
 
 /* ============ State ============ */
-let state = { tagLists: { region: [], topic: [] }, studies: [], tasks: [], roster: [], rosterDegrees: {}, meetings: [], mtgTags: [], teamNotes: [], confItems: [], userPrefs: [], profiles: [], filterSets: [], suggestions: [], matchHints: [], orgPermissions: false, initiationStages: null, nameAliases: {}, stageAdds: [], watchConfig: null, watchVotes: null, watchKeeps: [] };
+let state = { tagLists: { region: [], topic: [] }, studies: [], tasks: [], roster: [], rosterDegrees: {}, meetings: [], mtgTags: [], teamNotes: [], confItems: [], userPrefs: [], profiles: [], filterSets: [], suggestions: [], matchHints: [], orgPermissions: false, initiationStages: null, stageContacts: {}, nameAliases: {}, stageAdds: [], watchConfig: null, watchVotes: null, watchKeeps: [] };
 // Which tab you land on.
 //
 // Research is the first thing you see each day: it's the page you read rather than edit, and the
@@ -2742,6 +2794,7 @@ async function pullAll() {
     if (meta) state.orgPermissions = !!meta.data.orgPermissions;
     if (meta && Array.isArray(meta.data.initiationStages) && meta.data.initiationStages.length) state.initiationStages = meta.data.initiationStages;
     if (meta && meta.data.nameAliases && typeof meta.data.nameAliases === "object") state.nameAliases = meta.data.nameAliases;
+    state.stageContacts = (meta && meta.data.stageContacts && typeof meta.data.stageContacts === "object") ? meta.data.stageContacts : {};
     // Team-wide, so a stage one person removed doesn't come back for everyone else.
     if (meta && Array.isArray(meta.data.stageAdds)) state.stageAdds = meta.data.stageAdds;
     state.tagLists = normTagLists(meta && meta.data.tagLists);
@@ -2924,7 +2977,7 @@ async function loadSupportGrants() {
 function rosterPayload() {
   return { id: metaRowId(activeWorkspace()), names: state.roster, degrees: state.rosterDegrees || {},
            orgPermissions: !!state.orgPermissions, initiationStages: state.initiationStages || null,
-           nameAliases: state.nameAliases || {}, stageAdds: state.stageAdds || [],
+           nameAliases: state.nameAliases || {}, stageAdds: state.stageAdds || [], stageContacts: state.stageContacts || {},
            tagLists: normTagLists(state.tagLists) };
 }
 function pushRoster() {
@@ -5086,6 +5139,229 @@ function initiationDone(s) {
 }
 function isProspective(s) { return (s.design || "") === "Prospective (Consented)"; }
 
+/* ============ Progress: getting a prospective study to first patient ============
+ * Adam, 4 Dec 2026: circles that fill in as each stage is done, how long each took, a submitted
+ * and an approved date per stage, and — for anything slow — whose court it was in (Rush, the study
+ * team or industry), with average / shortest / longest waits so we can see where studies get stuck.
+ * Once a study is enrolling it moves to the left column as an enrollment bar.
+ *
+ * Dates are the Initiation Checklist's own submitted / passed dates. The hand-offs live in
+ * s.stageHistory[stageKey] = [[from, to|"", party, what, pre?], …], read from the Rush Research
+ * Portal's history log. Rule (Adam): waiting on a PI signature counts; drafting before submission
+ * (record created → sent to PI) is shown but never counted, because a portal record can be opened
+ * long before work starts. */
+const PROGRESS_STAGES = [
+  { key: "irb", label: "IRB" }, { key: "coverage", label: "Coverage analysis" }, { key: "contract", label: "Contract" },
+  { key: "sync", label: "SYNC" }, { key: "oncore", label: "OnCore open" }, { key: "siv", label: "SIV" }, { key: "activation", label: "First patient" }
+];
+const PARTIES = ["Rush", "Study team", "Industry"];
+const PARTY_COLORS = { "Rush": "var(--blue)", "Study team": "var(--purple)", "Industry": "var(--teal, #30b0c7)" };
+const PRE_ENROLLING_PHASES = ["Concept", "Initiation"];
+const LIVE_ENROLLING_PHASES = ["Enrolling", "Follow-up", "Closeout / Data Lock"];
+function pgDays(a, b) {
+  if (!a) return 0;
+  const end = b ? new Date(b + "T12:00:00") : new Date();
+  return Math.max(0, Math.round((end - new Date(a + "T12:00:00")) / 86400000));
+}
+function pgStat(arr) {
+  if (!arr.length) return null;
+  const tot = arr.reduce((x, y) => x + y, 0);
+  return { avg: Math.round(tot / arr.length), min: Math.min(...arr), max: Math.max(...arr), tot, n: arr.length };
+}
+function stageSegments(s, key) {
+  const list = ((s && s.stageHistory) || {})[key];
+  return Array.isArray(list) ? list.filter(x => Array.isArray(x) && x[0] && PARTIES.indexOf(x[2]) >= 0) : [];
+}
+// Usual length of each stage, submitted → passed, across every study that has finished it.
+function usualStageDays(all) {
+  const out = {};
+  PROGRESS_STAGES.forEach(st => {
+    const v = all.map(s => stageInfo(s, st.key)).filter(i => i.status === "Passed" && i.submitted && i.passed).map(i => pgDays(i.submitted, i.passed));
+    out[st.key] = v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : 30;
+  });
+  return out;
+}
+function progressLayoutHTML(studies) {
+  const pros = studies.filter(isProspective);
+  const pre = pros.filter(s => PRE_ENROLLING_PHASES.indexOf(s.phase) >= 0);
+  const live = pros.filter(s => LIVE_ENROLLING_PHASES.indexOf(s.phase) >= 0);
+  const usual = usualStageDays(visibleStudies().filter(isProspective));
+  const allWaits = { "Rush": [], "Study team": [], "Industry": [] };
+  const finished = {}, open = {};
+  const short = d => fmtDate(d);
+  const rowHTML = (s) => {
+    const waits = { "Rush": [], "Study team": [], "Industry": [] };
+    let curLabel = "", curDays = 0, curKey = "";
+    const cells = PROGRESS_STAGES.map(st => {
+      const info = stageInfo(s, st.key);
+      const segs = stageSegments(s, st.key);
+      segs.forEach(sg => { const n = pgDays(sg[0], sg[1]); if (n > 0 && !sg[4]) { waits[sg[2]].push(n); allWaits[sg[2]].push(n); } });
+      let cls = "", line = "", detail = [];
+      if (info.status === "N/A") { cls = "na"; line = "N/A"; detail.push("Not applicable to this study"); }
+      else if (info.status === "Passed") {
+        cls = "done";
+        const n = info.submitted && info.passed ? pgDays(info.submitted, info.passed) : null;
+        if (n !== null) (finished[st.key] = finished[st.key] || []).push(n);
+        line = n !== null ? n + " days" : "done";
+        detail.push(info.submitted || info.passed
+          ? `Submitted <b>${info.submitted ? esc(fmtDate(info.submitted)) : "—"}</b> · approved <b>${info.passed ? esc(fmtDate(info.passed)) : "—"}</b>`
+          : "Done — <b>no dates recorded yet</b>");
+        if (n !== null) detail.push(`Took <b>${n} days</b> (usual ${usual[st.key]})`);
+      } else if (info.status === "Submitted" || info.submitted) {
+        const n = pgDays(info.submitted);
+        (open[st.key] = open[st.key] || []).push(n);
+        cls = "cur" + (n > usual[st.key] ? " late" : "");
+        line = n + " days";
+        detail.push(`Submitted <b>${info.submitted ? esc(fmtDate(info.submitted)) : "—"}</b> · waiting <b>${n} days</b> so far (usual ${usual[st.key]})`);
+        if (!curKey || n > curDays) { curLabel = st.label; curDays = n; curKey = st.key; }
+      } else detail.push("Not submitted yet");
+      if (cls.indexOf("cur") === 0) {
+        const lastOpen = segs.filter(sg => !sg[1]).slice(-1)[0];
+        const party = lastOpen ? lastOpen[2] : "Rush";
+        detail.push(`<button class="mini-btn" data-pg-ask="${esc(s.id)}|${esc(st.key)}|${esc(party)}" style="margin:8px 0 2px">Ask ${esc(askWhoLabel(s, st.key, party))} for an update</button>`);
+      }
+      if (segs.length) {
+        const counted = segs.filter(sg => !sg[4]);
+        const tot = counted.reduce((x, sg) => x + pgDays(sg[0], sg[1]), 0) || 1;
+        const by = {}; counted.forEach(sg => { by[sg[2]] = (by[sg[2]] || 0) + pgDays(sg[0], sg[1]); });
+        const longest = counted.reduce((m, sg) => (!m || pgDays(sg[0], sg[1]) > pgDays(m[0], m[1])) ? sg : m, null);
+        detail.push(`<div class="pg-court">${counted.map(sg => `<div style="flex:${Math.max(pgDays(sg[0], sg[1]), 0.5)};background:${PARTY_COLORS[sg[2]]}"></div>`).join("")}</div>
+          <div class="pg-key">${PARTIES.filter(p => by[p]).map(p => `<span><span class="pg-sw" style="background:${PARTY_COLORS[p]}"></span>${p} ${by[p]} d (${Math.round(100 * by[p] / tot)}%)</span>`).join("")}</div>
+          ${longest ? `<div style="margin-top:6px">Longest wait: <b>${pgDays(longest[0], longest[1])} days</b> on <b>${esc(longest[2])}</b> — ${esc(longest[3] || "")}</div>` : ""}
+          <table class="pg-hand">${segs.map(sg => `<tr class="${sg === longest ? "lg" : ""}${sg[4] ? " pre" : ""}"><td>${esc(short(sg[0]))}${sg[1] ? "–" + esc(short(sg[1])) : " → now"}</td><td><span class="pg-sw" style="background:${PARTY_COLORS[sg[2]]}"></span>${esc(sg[2])}</td><td>${pgDays(sg[0], sg[1])} d</td><td>${sg[4] ? "<em>not counted:</em> " : ""}${esc(sg[3] || "")}</td></tr>`).join("")}</table>
+          <div style="font-size:11.5px;color:var(--text2);margin-top:4px">From the Rush Research Portal history. Drafting before submission isn't counted; waiting on a PI signature is.</div>`);
+      }
+      return `<div class="pg-st ${cls}" data-pg-detail="${esc(encodeURIComponent(`<div style="font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--text2)"><b>${esc(st.label)}</b></div>` + detail.join("<br>")))}">
+        <div class="pg-dot">${cls === "done" ? "✓" : ""}</div><div class="pg-lbl">${esc(st.label)}</div><div class="pg-d">${line}</div></div>`;
+    }).join("");
+    const late = curKey && curDays > usual[curKey];
+    const strip = PARTIES.some(p => waits[p].length) ? `<div class="pg-strip">${PARTIES.map(p => { const x = pgStat(waits[p]); return `<div class="pg-pw"><span class="pn"><span class="pg-sw" style="background:${PARTY_COLORS[p]}"></span>${p}</span><span style="margin-left:auto">${x ? `<b>${x.avg} d</b> avg <span class="mm">(${x.min}–${x.max})</span>` : `<span class="mm">—</span>`}</span></div>`; }).join("")}</div>` : "";
+    return `<div class="pg-row">
+      <div class="pg-head"><span class="pg-name" data-open-study="${esc(s.id)}">${esc(s.nickname || s.title)}</span>
+        ${curKey ? `<span class="pg-stuck" style="background:${late ? "var(--red)" : "var(--orange)"}">${esc(curLabel)}: ${curDays} days</span>` : `<span class="pg-meta">${esc(s.phase)}</span>`}</div>
+      <div class="pg-meta">${[s.irb ? "IRB " + s.irb : "", s.pi ? "PI " + s.pi : "", s.crcm ? "CRCM " + s.crcm : ""].filter(Boolean).map(esc).join(" · ")}</div>
+      <div class="pg-track">${cells}</div>${strip}<div class="pg-detail"></div></div>`;
+  };
+  const preRows = pre.sort((a, b) => (initiationDone(b).passed - initiationDone(a).passed) || (a.phase === "Initiation" ? -1 : 1)).map(rowHTML).join("");
+  const enr = live.map(s => {
+    const c = parseInt(s.enrollCurrent, 10), t = parseInt(s.enrollTarget, 10);
+    const has = !isNaN(c) && t > 0, p = has ? Math.min(100, Math.round(100 * c / t)) : 0;
+    return { s, p, has, c, t };
+  }).sort((a, b) => b.p - a.p).map(({ s, p, has, c, t }) => `<div class="pg-er" data-open-study="${esc(s.id)}">
+      <div class="t"><b>${esc(s.nickname || s.title)}</b><span class="n">${has ? `${c} / ${t} · ${p}%` : !isNaN(c) ? c + " enrolled" : t > 0 ? "target " + t : "no numbers yet"}</span></div>
+      <div class="progressbar" style="height:7px;margin-top:5px"><div style="width:${p}%;${p >= 100 ? "background:var(--green)" : ""}"></div></div>
+      ${s.phase !== "Enrolling" ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">${esc(s.phase)}</div>` : ""}</div>`).join("");
+  const anyWaits = PARTIES.some(p => allWaits[p].length);
+  const who = anyWaits ? `<div class="pg-card"><h4><span>Who are we waiting on</span><span>every hand-off</span></h4>
+    <table class="pg-who"><tr><th></th><th>Avg wait</th><th>Shortest</th><th>Longest</th><th>Total</th></tr>${PARTIES.map(p => { const x = pgStat(allWaits[p]); return `<tr><td><span class="pg-sw" style="background:${PARTY_COLORS[p]}"></span>${p}</td>${x ? `<td><b>${x.avg} d</b></td><td>${x.min} d</td><td>${x.max} d</td><td>${x.tot} d</td>` : `<td colspan="4" style="color:var(--text2)">—</td>`}</tr>`; }).join("")}</table>
+    <div style="font-size:11.5px;color:var(--text2);margin-top:6px;line-height:1.45">Rush = IRB, contracts office, SYNC, department. Study team = coordinator, PI signature, budget. Industry = sponsor negotiation and sponsor document changes.</div></div>` : "";
+  const chart = `<div class="pg-card pg-chart"><h4><span>Where studies get stuck</span><span>days per stage</span></h4>${PROGRESS_STAGES.slice(0, 5).map(st => {
+      const f = finished[st.key] || [], o = open[st.key] || [];
+      const avg = f.length ? Math.round(f.reduce((a, b) => a + b, 0) / f.length) : 0, om = o.length ? Math.max(...o) : 0, mx = 200;
+      return `<div class="r"><span>${esc(st.label)}</span><div class="lane">${om ? `<div class="open" style="width:${Math.min(100, 100 * om / mx)}%"></div>` : ""}${avg ? `<div class="avg" style="width:${Math.min(100, 100 * avg / mx)}%"></div>` : ""}</div><span class="v">${avg ? avg + " d avg" : "—"}${om ? " · " + om + " open" : ""}</span></div>`;
+    }).join("")}<div style="font-size:11.5px;color:var(--text2);margin-top:4px">Blue: average submitted → approved. Striped: longest still waiting.</div></div>`;
+  return `<div class="pg-cols">
+    <div class="pg-card pg-enr"><h4><span>Enrolling</span><span>${live.length}</span></h4>${enr || `<div style="color:var(--text2);font-size:13px">None yet.</div>`}</div>
+    <div>
+      <div class="pg-card"><h4><span>Not yet enrolling</span><span>${pre.length}</span></h4>
+        ${preRows || `<div style="color:var(--text2);font-size:13px">No prospective studies in Concept or Initiation${worklistPerson === "mine" ? " for you" : ""}.</div>`}
+        <button class="mini-btn" id="pg-contacts" style="margin:8px 0 0">Contacts for updates</button>
+        <div style="font-size:11.5px;color:var(--text2);margin-top:8px">Green ✓ = approved, with days it took · half circle = submitted, waiting (red past the usual time) · tap a circle for dates and who held it.</div></div>
+      ${who}${chart}
+    </div></div>`;
+}
+// Who "Ask for an update" goes to (Adam, 4 Dec 2026): whoever the stage is waiting on. Rush offices
+// come from the team-wide contacts (one per stage), industry from the study's sponsor contact, and
+// the study team from the study's CRCM, falling back to the PI.
+const CRCMS = ["Carla Edwards", "Kavita Ahuja"];
+const CONTACT_STAGES = [
+  { key: "irb", label: "IRB office" }, { key: "coverage", label: "Coverage analysis" }, { key: "contract", label: "Contracts office" },
+  { key: "sync", label: "SYNC" }, { key: "oncore", label: "OnCore" }
+];
+function askContact(s, stageKey, party) {
+  if (party === "Industry") return (s.sponsorContact && s.sponsorContact.email) ? s.sponsorContact : null;
+  if (party === "Study team") {
+    const who = s.crcm || s.pi || "";
+    const acct = who ? accountForAssignee(who) : null;
+    return acct ? { name: acct.name, email: acct.email } : (who ? { name: who, email: "" } : null);
+  }
+  const c = (state.stageContacts || {})[stageKey];
+  return c && c.email ? c : null;
+}
+function askWhoLabel(s, stageKey, party) {
+  const c = askContact(s, stageKey, party);
+  if (c && c.name) return c.name.split(/\s+/)[0];
+  return party === "Industry" ? "the sponsor" : party === "Study team" ? (s.crcm || "the study team") : (CONTACT_STAGES.find(x => x.key === stageKey) || { label: "Rush" }).label;
+}
+function askForStageUpdate(studyId, stageKey, party) {
+  const s = studyById(studyId);
+  if (!s) return;
+  const c = askContact(s, stageKey, party);
+  if (!c || !c.email) {
+    toast(party === "Industry" ? "Add this study's sponsor contact first" : party === "Study team" ? "No email found for the CRCM or PI" : "Add a contact for this stage first");
+    openStageContactsSheet(party === "Industry" ? studyId : "");
+    return;
+  }
+  const st = PROGRESS_STAGES.find(x => x.key === stageKey) || { label: stageKey };
+  const info = stageInfo(s, stageKey);
+  const n = info.submitted ? pgDays(info.submitted) : 0;
+  const ref = [s.irb ? "IRB " + s.irb : "", s.title || s.nickname].filter(Boolean).join(" — ");
+  const subject = `Update request: ${st.label} — ${s.nickname || s.title}${s.irb ? " (" + s.irb + ")" : ""}`;
+  const body = `Hi ${(c.name || "").split(/\s+/)[0] || "there"},\n\nCould you let me know where the ${st.label} stands for ${ref}?${n ? ` It was submitted on ${fmtDate(info.submitted)} (${n} days ago).` : ""} Is there anything you need from us to move it forward?\n\nThank you,\n${me() || ""}`;
+  window.location.href = `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  toast("Opening an email to " + (c.name || c.email) + " — nothing is sent until you press Send");
+}
+function openStageContactsSheet(sponsorStudyId) {
+  const sc = state.stageContacts || {};
+  const studies = visibleStudies().filter(s => isProspective(s) && PRE_ENROLLING_PHASES.indexOf(s.phase) >= 0);
+  const row = (id, label, c) => `<div class="fgroup"><div class="frow"><label>${esc(label)}</label><input id="${id}-name" placeholder="Name" value="${esc((c || {}).name || "")}"></div>
+    <div class="frow"><label>Email</label><input id="${id}-email" type="email" placeholder="name@rush.edu" value="${esc((c || {}).email || "")}"></div></div>`;
+  openSheet("Contacts for updates", `
+    <div style="font-size:12.5px;color:var(--text2);line-height:1.5;margin:0 2px 10px">Who “Ask for an update” emails when a stage is waiting on Rush. Shared with your whole team. Waiting on the study team goes to the study's CRCM (or PI); waiting on industry goes to the sponsor contact below.</div>
+    ${CONTACT_STAGES.map(st => row("sc-" + st.key, st.label, sc[st.key])).join("")}
+    <div style="font-size:12px;font-weight:700;color:var(--text2);letter-spacing:.4px;margin:14px 2px 6px">SPONSOR CONTACT PER STUDY</div>
+    ${studies.map(s => row("sp-" + s.id, s.nickname || s.title, s.sponsorContact)).join("") || `<div style="font-size:13px;color:var(--text2)">No studies before enrolling.</div>`}`,
+    () => {
+      const next = Object.assign({}, state.stageContacts || {});
+      CONTACT_STAGES.forEach(st => {
+        const name = document.getElementById("sc-" + st.key + "-name").value.trim(), email = document.getElementById("sc-" + st.key + "-email").value.trim();
+        if (name || email) next[st.key] = { name, email }; else delete next[st.key];
+      });
+      state.stageContacts = next;
+      pushRoster();
+      studies.forEach(s => {
+        const name = document.getElementById("sp-" + s.id + "-name").value.trim(), email = document.getElementById("sp-" + s.id + "-email").value.trim();
+        const was = s.sponsorContact || {};
+        if ((was.name || "") !== name || (was.email || "") !== email) { s.sponsorContact = (name || email) ? { name, email } : null; upsertStudy(s); }
+      });
+      toast("Contacts saved");
+      render();
+    },
+    () => { if (sponsorStudyId) { const el = document.getElementById("sp-" + sponsorStudyId + "-name"); if (el) { el.scrollIntoView({ block: "center" }); el.focus(); } } });
+}
+function bindProgressLayout(root) {
+  const cb = root.querySelector("#pg-contacts");
+  if (cb) cb.onclick = () => openStageContactsSheet("");
+
+  root.querySelectorAll(".pg-row").forEach(row => {
+    const box = row.querySelector(".pg-detail");
+    row.querySelectorAll(".pg-st").forEach(st => st.onclick = () => {
+      const was = st.classList.contains("sel");
+      row.querySelectorAll(".pg-st").forEach(x => x.classList.remove("sel"));
+      if (was) { box.style.display = "none"; return; }
+      st.classList.add("sel");
+      box.innerHTML = decodeURIComponent(st.dataset.pgDetail);
+      box.style.display = "block";
+      box.querySelectorAll("[data-pg-ask]").forEach(b => b.onclick = (e) => {
+        e.stopPropagation();
+        const parts = String(b.dataset.pgAsk).split("|");
+        askForStageUpdate(parts[0], parts[1], parts[2]);
+      });
+    });
+  });
+  root.querySelectorAll("[data-open-study]").forEach(el => el.onclick = () => { openStudy(el.dataset.openStudy); tab = "studies"; render(); });
+}
+
 /* ============ Freshness: has anyone touched this lately? ============ */
 // A study nobody has touched in a fortnight has usually been forgotten rather than finished, and
 // the Worklist is where that should be embarrassing. Two weeks = stale, four = rotten.
@@ -5336,6 +5612,7 @@ function openInitiationSheet(studyId, focusKey) {
       const p = {};
       stages.forEach(st => {
         p[st.key] = {
+          ...((s.initiationProgress || {})[st.key] || {}),
           status: document.getElementById("f-st-" + st.key).value,
           submitted: document.getElementById("f-sub-" + st.key).value,
           passed: document.getElementById("f-pass-" + st.key).value
@@ -7745,6 +8022,7 @@ function renderStudyDetail() {
     ${isActive(s) ? `<div class="phase-stepper">${stepperPhases.map((p, i) => `<span class="${i <= stepperPhases.indexOf(s.phase) ? "on" : ""}"></span>`).join("")}</div>` : ""}
     <div class="meta" style="font-size:13.5px;color:var(--text2);margin-top:8px;line-height:1.6">
       ${s.pi ? `<b>PI:</b> ${esc(s.pi)}<br>` : ""}
+      ${s.crcm ? `<b>CRCM:</b> ${esc(s.crcm)}<br>` : ""}
       ${(s.team || []).length ? `<b>Team:</b> ${esc((s.team || []).join(", "))}<br>` : ""}
       <b>Design:</b> ${esc(s.design || "—")} · <b>Priority:</b> <span style="color:${PRIORITY_COLORS[s.priority] || "inherit"}">${esc(s.priority || "Medium")}</span>
       ${s.journal ? `<br><b>Journal:</b> ${esc(s.journal)}` : ""}
@@ -10857,7 +11135,7 @@ function renderWorkingList() {
       </select>
     </div>`}
     ${worklistType !== "clinical" ? "" : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 4px 12px 4px">
-      ${[["table", "Table"], ["initiation", "Start-up board"], ["enrolling", "Enrolling & follow-up"]].map(([k, l]) =>
+      ${[["table", "Table"], ["progress", "Progress"], ["initiation", "Start-up board"], ["enrolling", "Enrolling & follow-up"]].map(([k, l]) =>
         `<button class="mini-btn" data-wl-layout="${k}" style="margin:0;${worklistLayout === k ? "background:var(--blue);color:#fff" : ""}">${l}</button>`).join("")}
     </div>`}`;
 
@@ -10878,6 +11156,19 @@ function renderWorkingList() {
   // ---------- Purpose-built layouts ----------
   // Both are prospective-only by definition, so they narrow the set themselves rather than
   // relying on the Design filter being set correctly.
+  if (worklistLayout === "progress") {
+    html += progressLayoutHTML(studies);
+    $main.innerHTML = html;
+    $main.querySelectorAll(".seg button[data-wl]").forEach(b => b.onclick = () => { worklistStatus = b.dataset.wl;
+      if (worklistStatus === "going") worklistSort = { key: "stale", dir: -1 };
+      else if (worklistSort.key === "stale") worklistSort = { key: null, dir: 1 };
+      render(); });
+    bindSearchBox("worklist-search", (v) => { worklistSearchQuery = v; });
+    bindWorklistFilters();
+    bindProgressLayout($main);
+    return;
+  }
+
   if (worklistLayout === "initiation") {
     const rows = studies.filter(s => isProspective(s) && s.phase === "Initiation");
     const stages = initiationStages();
@@ -13051,6 +13342,7 @@ function openStudyForm(existing, onCreated, opts) {
       <div class="frow"><label>Title</label><input id="f-title" placeholder="IRB study name / title" value="${esc(s.title)}"></div>
       <div class="frow"><label>Nickname</label><input id="f-nickname" placeholder="Short name (e.g. ACL Registry)" value="${esc(s.nickname || "")}"></div>
       <div class="frow"><label>PI</label><input id="f-pi" list="dl-pis" placeholder="Principal investigator" value="${esc(s.pi || (existing ? "" : piNameForLab(myWorkspace)))}"></div>
+      <div class="frow"><label>CRCM</label><select id="f-crcm"><option value="">— none —</option>${CRCMS.concat(s.crcm && CRCMS.indexOf(s.crcm) < 0 ? [s.crcm] : []).map(n => `<option ${s.crcm === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
     </div>
     ${!existing && labsIAmIn().length > 1 ? `
     <!-- Only for someone on more than one PI's team. For everybody else there is exactly one
@@ -13135,6 +13427,7 @@ function openStudyForm(existing, onCreated, opts) {
         title,
         nickname: document.getElementById("f-nickname").value.trim(),
         pi: document.getElementById("f-pi").value.trim(),
+        crcm: (document.getElementById("f-crcm") || {}).value || "",
         team: [...document.querySelectorAll(".f-team-pick")].filter(c => c.checked).map(c => c.dataset.name),
         design: document.getElementById("f-design").value,
         phase: document.getElementById("f-phase").value,
@@ -15101,6 +15394,9 @@ function balloonNews() {
     { since: 16, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Clinical, Retrospective, Basic science",
       what: "The Worklist now splits by study type, each with its own columns. <b>Clinical</b> shows IRB expiry, enrollment, start-up progress, follow-up, ClinicalTrials.gov and sponsor, plus the Start-up board and Enrolling & follow-up views. Prospective studies also gain two phases: <b>Follow-up</b> and <b>Closeout / Data Lock</b>.",
       custom: "Pick a type at the top of the Worklist. Each type remembers its own columns — change them with <b>Columns</b>." },
+    { since: 18, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Progress to first patient",
+      what: "Worklist → Clinical → <b>Progress</b> shows each prospective study as a row of circles: IRB, coverage analysis, contract, SYNC, OnCore, SIV, first patient. A green check shows how long a stage took; a half circle shows how long it's been waiting. Once a study is enrolling it moves left as an enrollment bar.",
+      custom: "Tap a circle for its dates and who held it — Rush, the study team or industry — with average, shortest and longest waits underneath." },
     { since: 17, tab: "studies", sel: ['nav.tabbar [data-tab="studies"]'], title: "Papers from one protocol",
       what: "A study's Title is now its formal IRB title, and the <b>Manuscript title</b> (in Manuscript Submission) is the title as submitted. One IRB protocol can have several <b>papers</b>, each with its own manuscript title, phase and journal, sharing the protocol's IRB #, status and expiry.",
       custom: "Open a protocol and tap <b>+ Add paper from this protocol</b>, or link an existing paper with <b>Edit Study → Paper from</b>." },
