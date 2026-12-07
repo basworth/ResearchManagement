@@ -229,6 +229,27 @@
     border-radius: 8px; padding: 10px 12px; font-size: 13.5px;
   }
   /* Two filters per row when there's room (Adam, 27 Oct); stacked on a phone. */
+  /* One filter toolbar (Adam, 7 Dec 2026): search + Filters + Columns on one line, what's switched
+     on as removable chips, everything else folded into the Filters panel. */
+  .fbar { display:flex; gap:8px; align-items:center; margin:0 4px 10px 4px; }
+  .fbar .search-box { flex:1; margin:0; min-width:0; }
+  .fbar .mini-btn { margin:0; white-space:nowrap; padding:9px 12px; }
+  .fbadge { display:inline-block; background:var(--blue); color:#fff; border-radius:10px; padding:0 7px; font-size:12px; margin-left:5px; line-height:18px; }
+  .fpanel { display:none; background:var(--card); border-radius:14px; padding:12px 12px 8px; margin:0 4px 12px 4px; box-shadow:0 6px 24px rgba(0,0,0,.25); }
+  .fpanel.open { display:block; }
+  .fpanel select { background:var(--bg) !important; }
+  .fpanel .seg { margin:0; flex:1; background:var(--bg); }
+  .fpanel-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .fpanel-row > .lbl { width:58px; flex:0 0 58px; font-size:13px; font-weight:600; color:var(--text2); }
+  .fpanel-row > :not(.lbl) { flex:1; min-width:0; }
+  .fpanel-foot { display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--line); padding-top:8px; }
+  .fchips { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0 4px 12px 4px; }
+  .fchip { display:inline-flex; align-items:center; gap:4px; background:rgba(10,132,255,.16); color:var(--blue); border-radius:16px; padding:4px 6px 4px 11px; font-size:13px; font-weight:600; white-space:nowrap; }
+  .fchip button { background:none; border:0; color:inherit; font-size:15px; line-height:1; padding:0 4px; cursor:pointer; opacity:.75; }
+  .flay { margin-left:auto; display:flex; background:var(--card); border-radius:10px; padding:3px; }
+  .flay button { background:none; border:0; color:var(--text2); font:inherit; font-size:13px; font-weight:600; padding:6px 10px; border-radius:8px; cursor:pointer; }
+  .flay button.on { background:var(--blue); color:#fff; }
+  @media (max-width: 600px) { .flay { margin-left:0; } }
   .filter-pair { display: flex; flex-wrap: wrap; column-gap: 12px; margin-bottom: 4px; }
   .filter-pair > * { flex: 1 1 280px; min-width: 0; }
   .tour-dots { display: flex; justify-content: center; gap: 6px; margin-top: 16px; }
@@ -5034,51 +5055,46 @@ function renderStudies() {
   if (studyTagFilter.length) list = list.filter(s => { const t = allStudyTags(s).map(x => x.toLowerCase()); return studyTagFilter.every(f => t.includes(f.toLowerCase())); });
   list.sort((a, b) => PHASES.indexOf(a.phase) - PHASES.indexOf(b.phase) || a.title.localeCompare(b.title));
 
-  let html = `<div class="seg">` + filters.map(f =>
-    `<button class="${f === studyFilter ? "active" : ""}" data-filter="${f}">${f}</button>`).join("") + `</div>`;
-  html += searchBoxHTML("study-search", studySearchQuery, "Search everything — title, PI, IRB #, grant, notes, authors…");
-  html += `<div class="filter-pair">` + filterSetsBarHTML("studies", studyViewId);
+  const stSel = "-webkit-appearance:none;appearance:none;background:var(--card);border:none;border-radius:10px;padding:9px 30px 9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none;box-shadow:0 1px 2px rgba(0,0,0,0.06)";
+  let stPanel = "";
   const otherNames = state.roster.filter(n => n.trim().toLowerCase() !== myName.trim().toLowerCase());
   // Only admins can look beyond their own projects, so the Who picker is theirs alone. Everyone
   // else is already scoped by visibleStudies() and would just see "All" == "Mine".
-  if (isAdmin()) {
-    html += `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
-      <span style="font-size:13px;font-weight:600;color:var(--text2)">Who</span>
-      <select id="person-filter" style="flex:1;-webkit-appearance:none;appearance:none;background:var(--card);border:none;border-radius:10px;padding:9px 30px 9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none;box-shadow:0 1px 2px rgba(0,0,0,0.06)">
+  if (isAdmin()) stPanel += fpanelRow("Who", `<select id="person-filter" style="${stSel}">
         <option value="mine" ${personFilter === "mine" ? "selected" : ""}>${myName ? "My Projects (" + esc(myName) + ")" : "My Projects"}</option>
         <option value="all" ${personFilter === "all" ? "selected" : ""}>All Projects</option>
         ${otherNames.map(n => `<option value="${esc(n)}" ${personFilter === n ? "selected" : ""}>${esc(n)}'s Projects</option>`).join("")}
-      </select>
-    </div>`;
-  }
-  html += `</div><div class="filter-pair">`;
-  html += `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
-      <span style="font-size:13px;font-weight:600;color:var(--text2)">Phase</span>
-      <select id="phase-filter" style="flex:1;-webkit-appearance:none;appearance:none;background:var(--card);border:none;border-radius:10px;padding:9px 30px 9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none;box-shadow:0 1px 2px rgba(0,0,0,0.06)">
+      </select>`);
+  stPanel += fpanelRow("Status", `<div class="seg">` + filters.map(f =>
+    `<button class="${f === studyFilter ? "active" : ""}" data-filter="${f}">${f}</button>`).join("") + `</div>`);
+  stPanel += fpanelRow("Phase", `<select id="phase-filter" style="${stSel}">
         <option value="All phases" ${studyPhaseFilter === "All phases" ? "selected" : ""}>All phases (${base.length})</option>
         ${presentPhases.map(p => `<option value="${esc(p)}" ${p === studyPhaseFilter ? "selected" : ""}>${esc(p)} (${phaseCount[p]})</option>`).join("")}
-      </select>
-    </div>`;
-  html += `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
-      <span style="font-size:13px;font-weight:600;color:var(--text2)">Design</span>
-      <select id="design-filter" style="flex:1;-webkit-appearance:none;appearance:none;background:var(--card);border:none;border-radius:10px;padding:9px 30px 9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none;box-shadow:0 1px 2px rgba(0,0,0,0.06)">
+      </select>`);
+  stPanel += fpanelRow("Design", `<select id="design-filter" style="${stSel}">
         <option value="All designs" ${studyDesignFilter === "All designs" ? "selected" : ""}>All designs (${base.length})</option>
         ${presentDesigns.map(d => `<option value="${esc(d)}" ${d === studyDesignFilter ? "selected" : ""}>${esc(DESIGN_SHORT[d] || d)} (${designCount[d]})</option>`).join("")}
-      </select>
-    </div></div>`;
+      </select>`);
   {
     const shownTags = TAG_GROUPS.flatMap(g => tagOptions(g.key).filter(x => tagCount[x]).map(x => ({ x, g: g.key })));
-    if (shownTags.length || studyTagFilter.length) {
-      html += `<div style="display:flex;align-items:center;gap:8px;margin:-6px 4px 14px 4px">
-        <span style="font-size:13px;font-weight:600;color:var(--text2)">Tags</span>
-        <div style="flex:1;display:flex;gap:6px;overflow-x:auto;padding-bottom:2px">
+    if (shownTags.length || studyTagFilter.length) stPanel += fpanelRow("Tags", `<div style="display:flex;gap:6px;flex-wrap:wrap">
           ${shownTags.map(({ x, g }) => { const on = studyTagFilter.includes(x);
             return `<button class="mini-btn" data-tag-filter="${esc(x)}" style="margin:0;white-space:nowrap;${on ? "background:var(--blue);color:#fff" : g === "region" ? "color:var(--blue)" : ""}">${esc(x)} ${tagCount[x] || 0}</button>`; }).join("")}
           ${studyTagFilter.length ? `<button class="mini-btn" data-tag-filter-clear style="margin:0;white-space:nowrap">Clear</button>` : ""}
-        </div>
-      </div>`;
-    }
+        </div>`);
   }
+  stPanel += filterSetsBarHTML("studies", studyViewId);
+  const stChips = [];
+  if (isAdmin() && personFilter !== "all") stChips.push({ label: personFilter === "mine" ? "Mine" : personFilter, clear: () => { personFilter = "all"; rememberWho("studies", "all"); } });
+  if (studyFilter !== "All") stChips.push({ label: studyFilter, clear: () => { studyFilter = "All"; } });
+  if (studyPhaseFilter !== "All phases") stChips.push({ label: studyPhaseFilter, clear: () => { studyPhaseFilter = "All phases"; } });
+  if (studyDesignFilter !== "All designs") stChips.push({ label: DESIGN_SHORT[studyDesignFilter] || studyDesignFilter, clear: () => { studyDesignFilter = "All designs"; } });
+  studyTagFilter.forEach(x => stChips.push({ label: "#" + x, clear: () => { studyTagFilter = studyTagFilter.filter(y => y !== x); } }));
+  const stView = studyViewId && (state.filterSets || []).find(f => f.id === studyViewId);
+  if (stView) stChips.push({ label: "View: " + stView.name, clear: () => { studyViewId = ""; } });
+  let html = filterToolbarHTML("studies", {
+    search: searchBoxHTML("study-search", studySearchQuery, "Search title, PI, IRB #, grant, notes, authors…"),
+    panel: stPanel, chips: stChips });
   if (!list.length) {
     html += studySearchQuery
       ? `<div class="empty"><div class="big">🔍</div>No studies match "${esc(studySearchQuery)}".</div>`
@@ -5087,7 +5103,8 @@ function renderStudies() {
     html += list.map(studyCardHTML).join("");
   }
   $main.innerHTML = html;
-  $main.querySelectorAll(".seg button").forEach(b => b.onclick = () => { studyFilter = b.dataset.filter; studyPhaseFilter = "All phases"; studyDesignFilter = "All designs"; render(); });
+  $main.querySelectorAll(".seg button[data-filter]").forEach(b => b.onclick = () => { studyFilter = b.dataset.filter; studyPhaseFilter = "All phases"; studyDesignFilter = "All designs"; render(); });
+  bindFilterToolbar("studies", stChips);
   bindSearchBox("study-search", (v) => { studySearchQuery = v; });
   bindFilterSetsBar("studies", (id) => { studyViewId = id; });
   const personSel = document.getElementById("person-filter"); // admins only
@@ -9017,25 +9034,57 @@ function deleteFilterSet(id) {
   saveLocal(); deleteRemote(id); render();
   toast(`Deleted "${rec.name || "view"}"`);
 }
+// ---------- One filter toolbar (Adam, 7 Dec 2026) ----------
+// "Too many filters/views": the Studies and Worklist pages had grown to eight stacked control rows,
+// two of which (the View dropdown and the layout buttons) did the same job. Now: search, Filters
+// and Columns share one line; whatever is switched on shows as a chip with ×; Who / Status / Phase
+// / Design / Tags / Saved views live in the Filters panel. The panel stays in the page (just
+// hidden) so its controls keep their ids and bindings; opening it doesn't re-render.
+const filtersOpen = { studies: false, worklist: false };
+function filterToolbarHTML(tab, o) {
+  const chips = o.chips || [];
+  return `<div class="fbar">${o.search}
+      <button class="mini-btn" id="filters-btn-${tab}" aria-expanded="${filtersOpen[tab]}">Filters${chips.length ? `<span class="fbadge">${chips.length}</span>` : ""}</button>${o.extra || ""}</div>
+    <div class="fpanel${filtersOpen[tab] ? " open" : ""}" id="fpanel-${tab}">${o.panel}
+      <div class="fpanel-foot">
+        ${chips.length ? `<button class="mini-btn" id="fclear-${tab}" style="margin:0">Clear all</button>` : ""}
+        <button class="mini-btn" id="fdone-${tab}" style="margin:0;background:var(--blue);color:#fff">Done</button>
+      </div>
+    </div>
+    ${chips.length || o.layout ? `<div class="fchips">${chips.map((c, i) =>
+      `<span class="fchip">${esc(c.label)}<button type="button" data-fchip="${tab}:${i}" aria-label="Remove ${esc(c.label)}">×</button></span>`).join("")}${o.layout || ""}</div>` : ""}`;
+}
+function fpanelRow(label, inner) { return `<div class="fpanel-row"><span class="lbl">${esc(label)}</span>${inner}</div>`; }
+function bindFilterToolbar(tab, chips) {
+  const panel = document.getElementById("fpanel-" + tab);
+  const btn = document.getElementById("filters-btn-" + tab);
+  const setOpen = (on) => { filtersOpen[tab] = on; if (panel) panel.classList.toggle("open", on); if (btn) btn.setAttribute("aria-expanded", on); };
+  if (btn) btn.onclick = () => setOpen(!filtersOpen[tab]);
+  const done = document.getElementById("fdone-" + tab);
+  if (done) done.onclick = () => setOpen(false);
+  const clear = document.getElementById("fclear-" + tab);
+  if (clear) clear.onclick = () => { chips.slice().reverse().forEach(c => c.clear()); render(); toast("Filters cleared — showing everything"); };
+  document.querySelectorAll(`[data-fchip^="${tab}:"]`).forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    const c = chips[+b.dataset.fchip.split(":")[1]];
+    if (c) { c.clear(); render(); }
+  });
+}
 // The Views row shown above the filters on both Studies and Worklist.
 function filterSetsBarHTML(tab, activeId) {
   const sets = visibleFilterSets(tab);
-  // The Worklist's dropdown doubles as a layout picker: the two purpose-built boards sit above
-  // the saved filter sets, since from the user's point of view they're all "views".
-  const layouts = tab === "worklist"
-    ? `<option value="__layout_table" ${worklistLayout === "table" ? "selected" : ""}>Spreadsheet (all columns)</option>
-       <option value="__layout_initiation" ${worklistLayout === "initiation" ? "selected" : ""}>Initiation status — prospective</option>
-       <option value="__layout_enrolling" ${worklistLayout === "enrolling" ? "selected" : ""}>Enrolling summary — prospective</option>
-       ${sets.length ? `<option disabled>──────────</option>` : ""}`
-    : "";
-  return `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
-      <span style="font-size:13px;font-weight:600;color:var(--text2);flex:0 0 auto">View</span>
+  // Layouts used to be listed here too, duplicating the layout buttons — they now live only in the
+  // layout switch on the chip row (7 Dec 2026).
+  return `<div class="fpanel-row">
+      <span class="lbl">Saved</span>
+      <div style="display:flex;gap:8px;align-items:center">
       <select id="fs-select-${tab}" style="flex:1;min-width:0;-webkit-appearance:none;appearance:none;background:var(--card);border:none;border-radius:10px;padding:9px 30px 9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none;box-shadow:0 1px 2px rgba(0,0,0,0.06)">
-        ${tab === "worklist" ? layouts : `<option value="">${sets.length ? "— pick a saved view —" : "— none saved yet —"}</option>`}
+        <option value="">${sets.length ? "— pick a saved view —" : "— none saved yet —"}</option>
         ${sets.map(f => `<option value="${esc(f.id)}" ${f.id === activeId ? "selected" : ""}>${esc(f.name)}${f.ownerName && f.ownerId !== (currentUser && currentUser.id) ? " · " + esc(f.ownerName) : ""}</option>`).join("")}
       </select>
       <button class="mini-btn" id="fs-save-${tab}" style="margin:0;flex:0 0 auto">Save</button>
       ${activeId ? `<button class="mini-btn" id="fs-del-${tab}" style="margin:0;flex:0 0 auto;color:var(--red)">Delete</button>` : ""}
+      </div>
     </div>`;
 }
 function bindFilterSetsBar(tab, setActive) {
@@ -11146,50 +11195,48 @@ function renderWorkingList() {
 
   // Only the columns this view asks for, in the canonical order. See WL_COLUMNS.
   const cols = WL_COLUMNS.filter(c => !c.fixed && worklistColumns.indexOf(c.key) >= 0);
-  let html = typeSegHTML + `<div class="seg">
-      <button class="${worklistStatus === "active" ? "active" : ""}" data-wl="active">Active</button>
-      <button class="${worklistStatus === "going" ? "active" : ""}" data-wl="going">Going off</button>
-      <button class="${worklistStatus === "all" ? "active" : ""}" data-wl="all">All</button>
-    </div>`;
-  html += searchBoxHTML("worklist-search", worklistSearchQuery, "Search everything — title, PI, IRB #, grant, notes, authors…");
-  html += filterSetsBarHTML("worklist", worklistViewId);
-  html += `<div style="display:flex;justify-content:flex-end;margin:0 4px 10px 4px">
-      <button class="mini-btn" id="wl-columns" style="margin:0">Columns (${worklistColumns.length})</button>
-    </div>`;
-  const wlSelStyle = "flex:1;-webkit-appearance:none;appearance:none;background:var(--card);border:none;border-radius:10px;padding:9px 30px 9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none;box-shadow:0 1px 2px rgba(0,0,0,0.06)";
+  const wlSelStyle = "-webkit-appearance:none;appearance:none;background:var(--card);border:none;border-radius:10px;padding:9px 30px 9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none;box-shadow:0 1px 2px rgba(0,0,0,0.06)";
+  let wlPanel = "";
   if (isAdmin()) {
     const others = state.roster.filter(n => n.trim().toLowerCase() !== wlMyName.trim().toLowerCase());
-    html += `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
-      <span style="font-size:13px;font-weight:600;color:var(--text2)">Who</span>
-      <select id="wl-person" style="${wlSelStyle}">
+    wlPanel += fpanelRow("Who", `<select id="wl-person" style="${wlSelStyle}">
         <option value="mine" ${worklistPerson === "mine" ? "selected" : ""}>${wlMyName ? "My Projects (" + esc(wlMyName) + ")" : "My Projects"}</option>
         <option value="all" ${worklistPerson === "all" ? "selected" : ""}>All Projects</option>
         ${others.map(n => `<option value="${esc(n)}" ${worklistPerson === n ? "selected" : ""}>${esc(n)}'s Projects</option>`).join("")}
-      </select>
-    </div>`;
+      </select>`);
   }
-  html += `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
-      <span style="font-size:13px;font-weight:600;color:var(--text2)">Phase</span>
-      <select id="wl-phase" style="${wlSelStyle}">
+  wlPanel += fpanelRow("Status", `<div class="seg">
+      <button class="${worklistStatus === "active" ? "active" : ""}" data-wl="active">Active</button>
+      <button class="${worklistStatus === "going" ? "active" : ""}" data-wl="going">Going off</button>
+      <button class="${worklistStatus === "all" ? "active" : ""}" data-wl="all">All</button>
+    </div>`);
+  wlPanel += fpanelRow("Phase", `<select id="wl-phase" style="${wlSelStyle}">
         <option ${worklistPhaseFilter === "All phases" ? "selected" : ""}>All phases</option>
         ${wlPhases.map(p => `<option ${worklistPhaseFilter === p ? "selected" : ""}>${esc(p)}</option>`).join("")}
-      </select>
-    </div>
-    ${worklistType !== "all" ? "" : `<div style="display:flex;align-items:center;gap:8px;margin:0 4px 10px 4px">
-      <span style="font-size:13px;font-weight:600;color:var(--text2)">Design</span>
-      <select id="wl-design" style="${wlSelStyle}">
+      </select>`);
+  if (worklistType === "all") wlPanel += fpanelRow("Design", `<select id="wl-design" style="${wlSelStyle}">
         <option ${worklistDesignFilter === "All designs" ? "selected" : ""}>All designs</option>
         ${wlDesigns.map(d => `<option ${worklistDesignFilter === d ? "selected" : ""}>${esc(d)}</option>`).join("")}
-      </select>
-    </div>`}
-    ${worklistType !== "clinical" ? "" : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 4px 12px 4px">
-      ${[["table", "Table"], ["progress", "Progress"], ["initiation", "Start-up board"], ["enrolling", "Enrolling & follow-up"]].map(([k, l]) =>
-        `<button class="mini-btn" data-wl-layout="${k}" style="margin:0;${worklistLayout === k ? "background:var(--blue);color:#fff" : ""}">${l}</button>`).join("")}
-    </div>`}`;
+      </select>`);
+  wlPanel += filterSetsBarHTML("worklist", worklistViewId);
+  const wlChips = [];
+  if (isAdmin() && worklistPerson !== "all") wlChips.push({ label: worklistPerson === "mine" ? "Mine" : worklistPerson, clear: () => { worklistPerson = "all"; rememberWho("worklist", "all"); } });
+  if (worklistStatus !== "all") wlChips.push({ label: worklistStatus === "going" ? "Going off" : "Active", clear: () => { worklistStatus = "all"; if (worklistSort.key === "stale") worklistSort = { key: null, dir: 1 }; } });
+  if (worklistPhaseFilter !== "All phases") wlChips.push({ label: worklistPhaseFilter, clear: () => { worklistPhaseFilter = "All phases"; } });
+  if (worklistType === "all" && worklistDesignFilter !== "All designs") wlChips.push({ label: DESIGN_SHORT[worklistDesignFilter] || worklistDesignFilter, clear: () => { worklistDesignFilter = "All designs"; } });
+  const wlView = worklistViewId && (state.filterSets || []).find(f => f.id === worklistViewId);
+  if (wlView) wlChips.push({ label: "View: " + wlView.name, clear: () => { worklistViewId = ""; } });
+  const wlLayout = worklistType !== "clinical" ? "" : `<div class="flay">${[["table", "Table"], ["progress", "Progress"], ["initiation", "Start-up"], ["enrolling", "Enrolling"]].map(([k, l]) =>
+      `<button class="${worklistLayout === k ? "on" : ""}" data-wl-layout="${k}" title="${k === "initiation" ? "Start-up board" : k === "enrolling" ? "Enrolling & follow-up" : l}">${l}</button>`).join("")}</div>`;
+  let html = typeSegHTML + filterToolbarHTML("worklist", {
+    search: searchBoxHTML("worklist-search", worklistSearchQuery, "Search title, PI, IRB #, grant, notes, authors…"),
+    extra: `<button class="mini-btn" id="wl-columns">Columns (${worklistColumns.length})</button>`,
+    panel: wlPanel, chips: wlChips, layout: wlLayout });
 
   const bindWorklistFilters = () => {
     $main.querySelectorAll("[data-wl-type]").forEach(b => b.onclick = () => { setWorklistType(b.dataset.wlType); render(); });
     $main.querySelectorAll("[data-wl-layout]").forEach(b => b.onclick = () => { worklistLayout = b.dataset.wlLayout; render(); });
+    bindFilterToolbar("worklist", wlChips);
     bindFilterSetsBar("worklist", (id) => { worklistViewId = id; });
     const colBtn = document.getElementById("wl-columns");
     if (colBtn) colBtn.onclick = openColumnPicker;
@@ -15442,6 +15489,9 @@ function balloonNews() {
     { since: 16, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Clinical, Retrospective, Basic science",
       what: "The Worklist now splits by study type, each with its own columns. <b>Clinical</b> shows IRB expiry, enrollment, start-up progress, follow-up, ClinicalTrials.gov and sponsor, plus the Start-up board and Enrolling & follow-up views. Prospective studies also gain two phases: <b>Follow-up</b> and <b>Closeout / Data Lock</b>.",
       custom: "Pick a type at the top of the Worklist. Each type remembers its own columns — change them with <b>Columns</b>." },
+    { since: 20, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Fewer filter rows",
+      what: "Studies and the Worklist now have one line of controls: search, <b>Filters</b> and Columns. Whatever's switched on shows as a chip — tap its × to drop it. Who, Status, Phase, Design, Tags and your saved views are all inside <b>Filters</b>.",
+      custom: "On Clinical, the Table · Progress · Start-up · Enrolling switch sits at the right of the chip row." },
     { since: 19, tab: "studies", sel: ['nav.tabbar [data-tab="studies"]'], title: "Who's on the IRB",
       what: "A study's team now shows <b>✓ IRB</b> next to everyone listed on its IRB application in the Rush Research Portal, and <b>not on IRB</b> for anyone working on it who isn't. The full IRB staff list sits under the team.",
       custom: "Someone doing study work should be on the IRB — the orange tag is your cue to add them with an amendment." },
