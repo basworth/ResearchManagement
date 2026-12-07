@@ -3112,6 +3112,9 @@ async function pushItem(kind, obj, rowIdOverride, opts) {
       toast("That didn't save — " + refusalReason(e));
     } else {
       setSyncPill(false, "Offline");
+      // Without this, a save that failed during a blip (laptop waking from sleep, wifi hand-off)
+      // left the pill on Offline — and editing locked — until the page was reloaded.
+      scheduleReconnect();
     }
   }
 }
@@ -3301,8 +3304,20 @@ async function pushAllLocal() {
 // Refresh when app regains focus
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  if (currentUser && sb) withTimeout(pullAll(), 12000, "Refreshing Team Sync").catch(() => { setSyncPill(false, "Offline"); scheduleReconnect(); });
+  if (currentUser && sb) withTimeout(pullAll(), 12000, "Refreshing Team Sync").then(markReconnected).catch(() => { setSyncPill(false, "Offline"); scheduleReconnect(); });
   else if (!currentUser) bootApp(); // never finished the initial session check, or it timed out — try again now
+});
+// A successful pull proves the connection is back. Before 7 Dec 2026 the focus refresh pulled
+// fresh data but never cleared an Offline pill, so the app showed today's data while still
+// saying Offline and refusing edits.
+function markReconnected() {
+  if (syncOnline) return;
+  setSyncPill(true, "Synced");
+  subscribeRealtime();
+}
+// The browser knows the moment the network comes back — don't wait for the 15-second retry.
+window.addEventListener("online", () => {
+  if (currentUser && sb) withTimeout(pullAll(), 12000, "Reconnecting to Team Sync").then(markReconnected).catch(() => scheduleReconnect());
 });
 
 /* ============ Mutations ============ */
