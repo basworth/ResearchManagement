@@ -72,17 +72,17 @@ const main = () => doc.getElementById("main").innerHTML;
     keys[0] === "feasibility" && keys[keys.length - 1] === "activation", [keys[0], keys[keys.length-1]]);
   check("The list comes from state, so it can grow", window.eval("state.initiationStages") === null);
 
-  console.log("\n-- Layouts are offered in the View dropdown --");
-  const sel = doc.getElementById("fs-select-worklist");
-  const opts = [...sel.options].map(o => o.value);
-  check("Spreadsheet layout offered", opts.includes("__layout_table"));
-  check("Initiation layout offered", opts.includes("__layout_initiation"));
-  check("Enrolling layout offered", opts.includes("__layout_enrolling"));
+  console.log("\n-- Layouts are offered in the layout switch (7 Dec 2026: no longer in the View dropdown) --");
+  window.eval(`setWorklistType("clinical"); render()`); await wait(80);
+  const lay = k => doc.querySelector(`[data-wl-layout="${k}"]`);
+  check("Spreadsheet layout offered", !!lay("table"));
+  check("Initiation layout offered", !!lay("initiation"));
+  check("Enrolling layout offered", !!lay("enrolling"));
+  check("Saved-views dropdown no longer lists layouts", ![...doc.getElementById("fs-select-worklist").options].some(o => o.value.indexOf("__layout_") === 0));
   check("Spreadsheet is the default", window.eval("worklistLayout") === "table");
 
   console.log("\n-- Initiation status layout --");
-  sel.value = "__layout_initiation";
-  sel.dispatchEvent(new window.Event("change"));
+  lay("initiation").click();
   await wait(150);
   check("Switched layout", window.eval("worklistLayout") === "initiation");
   check("Prospective studies in Initiation are listed", main().includes("Prospective In Initiation") && main().includes("Second Initiation"));
