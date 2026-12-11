@@ -38,7 +38,11 @@ const INGEST_WORKSPACE = Deno.env.get("INGEST_WORKSPACE") ?? "sports-yanke";
 // The labs it IS on for. Adam, 27 Oct 2026: turn it on for Singh's lab. A forward is filed in the
 // SENDER'S lab — their studies, their roster, their team — never another lab's; a lab not listed
 // here is still refused outright. Add a lab by adding it here (or the INGEST_WORKSPACES secret).
-const INGEST_WORKSPACES = (Deno.env.get("INGEST_WORKSPACES") ?? "sports-yanke,spine-singh")
+// Adam, 11 Dec 2026: "when i add new labs i would like them to have the email functionality".
+// So every lab gets ingest by default, and a forward is still filed only in the SENDER'S own lab.
+// The old allowlist secret (INGEST_WORKSPACES) is no longer read: it would silently leave each new
+// lab out. To switch one lab off, list it in the optional INGEST_OFF_WORKSPACES secret.
+const INGEST_OFF_WORKSPACES = (Deno.env.get("INGEST_OFF_WORKSPACES") ?? "")
   .split(",").map((x) => x.trim()).filter(Boolean);
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://rushsportsresearch.netlify.app";
 const SMTP_USER = Deno.env.get("SMTP_USER") ?? "";
@@ -446,8 +450,8 @@ Deno.serve(async (req) => {
     // mean reading a lab this feature was never turned on for, and searching the ingest lab's
     // studies would mean showing them someone else's work. Neither is acceptable, and there is no
     // third option that isn't a surprise to somebody.
-    if (sender && INGEST_WORKSPACES.indexOf(sender.workspace) < 0) {
-      console.warn(`ingest-email refused: ${from} is in ${sender.workspace}, ingest runs for ${INGEST_WORKSPACES.join(", ")}`);
+    if (sender && INGEST_OFF_WORKSPACES.indexOf(sender.workspace) >= 0) {
+      console.warn(`ingest-email refused: ${from} is in ${sender.workspace}, which has ingest switched off`);
       return json({ error: "Email forwarding isn't switched on for your team yet" }, 403);
     }
 
