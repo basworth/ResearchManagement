@@ -12329,7 +12329,7 @@ const IMPORT_FIELD_RULES = [
   ["phase", /\b(phase|stage|status|progress|where (is it|are we))\b/i],
   ["design", /\b(design|study type|type)\b/i],
   ["journal", /\b(journal|submitted to|target journal|venue)\b/i],
-  ["submittedDate", /\b(submi(tted|ssion) date|date submitted)\b/i],
+  ["submittedDate", /\b(submi(tted|ssion) date|date submitted)\b|^submitted( on)?$/i],
   ["journalTrackingId", /\b(manuscript (id|#|no)|tracking (id|#))\b/i],
   ["grant", /\b(grant|funding|sponsor)\b/i],
   ["enrollTarget", /\b(target enrol|enrol(l)?ment target|goal n|target n|sample size)\b/i],
