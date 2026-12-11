@@ -12298,6 +12298,339 @@ async function loadPendingInvites() {
 }
 
 /* ============ Settings ============ */
+// ---------- Import an old tracker (Adam, 11 Dec 2026) ----------
+// A lab that is just starting can bring its previous tracking spreadsheet (Excel/CSV) or a Word
+// document with a table, and the site proposes one study per row. NOTHING is saved until someone
+// reviews the list and presses Add: columns are matched by their headings, anything unmatched is
+// kept in the study's notes, likely duplicates are unticked, and columns that look like patient
+// information (MRN, date of birth, patient name…) are dropped and named so the reviewer knows.
+const IMPORT_LIBS = {
+  xlsx: ["https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"],
+  mammoth: ["https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js", "https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"]
+};
+async function loadImportLib(name, globalName) {
+  if (window[globalName]) return window[globalName];
+  let last = null;
+  for (const url of IMPORT_LIBS[name]) { try { await loadOneScript(url, 15000); if (window[globalName]) return window[globalName]; } catch (e) { last = e; } }
+  throw new Error("Couldn't load the file reader" + (last ? " (" + last.message + ")" : "") + " — check your connection and try again.");
+}
+// Heading → field. Order matters: the first rule that matches a heading wins, and each field is
+// taken by its best (first) column only; later columns that would map to the same field go to notes.
+const IMPORT_FIELD_RULES = [
+  ["phi", /\b(mrn|medical record|dob|date of birth|birth ?date|patient( name| initials)?|ssn|social security|home address|phone|subject name|pt name)\b/i],
+  ["irb", /\b(irb|ora|protocol)\s*(#|no\.?|num(ber)?|id)?\b(?!.*status)/i],
+  ["irbStatus", /\birb\b.*\b(status|approval|approved)\b|\bapproval status\b/i],
+  ["irbExpiry", /\b(expir|expiration)/i],
+  ["manuscriptTitle", /\bmanuscript title\b|\bpaper title\b/i],
+  ["title", /^(study|project|study name|project name|study title|project title|title|name|study\/project|protocol title)$/i],
+  ["nickname", /\b(short name|nickname|abbrev|acronym)\b/i],
+  ["pi", /^(pi|p\.i\.|principal investigator|lead|attending|senior author|faculty)$/i],
+  ["team", /\b(team|residents?|fellows?|students?|coordinators?|co-?investigators?|authors?|first author|people|members?|assigned( to)?|research assistants?|ras?)\b/i],
+  ["phase", /\b(phase|stage|status|progress|where (is it|are we))\b/i],
+  ["design", /\b(design|study type|type)\b/i],
+  ["journal", /\b(journal|submitted to|target journal|venue)\b/i],
+  ["submittedDate", /\b(submi(tted|ssion) date|date submitted)\b/i],
+  ["journalTrackingId", /\b(manuscript (id|#|no)|tracking (id|#))\b/i],
+  ["grant", /\b(grant|funding|sponsor)\b/i],
+  ["enrollTarget", /\b(target enrol|enrol(l)?ment target|goal n|target n|sample size)\b/i],
+  ["enrollCurrent", /\b(enrolled|current enrol|n enrolled|accrual)\b/i],
+  ["notes", /\b(notes?|comments?|next steps?|updates?|to ?do|action items?)\b/i]
+];
+function importFieldFor(header) {
+  const h = String(header || "").trim();
+  if (!h) return null;
+  for (const [f, re] of IMPORT_FIELD_RULES) if (re.test(h)) return f;
+  return null;
+}
+function importPhase(v) {
+  const s = String(v || "").toLowerCase();
+  if (!s) return "";
+  const exact = PHASES.find(p => p.toLowerCase() === s);
+  if (exact) return exact;
+  const rules = [
+    [/publish|in print|epub/, "Published"], [/accept|in press/, "Accepted / In Press"],
+    [/revis/, "Revisions Required"], [/submit(ted)? to|under review|submitted/, "Submitted"],
+    [/writ|draft|manuscript/, "Manuscript"], [/analy|stats/, "Analysis"],
+    [/hold|pause|stalled|inactive/, "On Hold"], [/follow.?up/, "Follow-up"], [/closeout|data lock|closed/, "Closeout / Data Lock"],
+    [/enrol|recruit/, "Enrolling"], [/experiment|testing|lab work|cadaver/, "Experiments"],
+    [/extract|chart review|data pull/, "Data Extraction"], [/collect/, "Data Collection"],
+    [/irb|initiat|start.?up|contract|budget|approval/, "Initiation"], [/idea|concept|planning|proposal/, "Concept"]
+  ];
+  for (const [re, p] of rules) if (re.test(s)) return p;
+  return "";
+}
+function importDesign(v) {
+  const s = String(v || "").toLowerCase();
+  if (/prospective|rct|randomi|trial|consent/.test(s)) return "Prospective (Consented)";
+  if (/retro|chart|database|registry review|case series/.test(s)) return "Retrospective (Non-Consented)";
+  if (/basic|cadaver|biomech|lab|bench|animal|exempt|imaging|fea|model/.test(s)) return "Basic Science / Exempt";
+  return "";
+}
+function importIrbStatus(v) {
+  const s = String(v || "").toLowerCase();
+  if (!s) return "";
+  if (/exempt/.test(s)) return "Exempt";
+  if (/continu|renew/.test(s)) return "Continuing Review Due";
+  if (/closed|terminated/.test(s)) return "Closed";
+  if (/approv|active|yes/.test(s)) return "Approved";
+  if (/pend|submitted|review/.test(s)) return "Submitted - Pending";
+  if (/not (yet )?submitted|no\b|none|n\/a|na\b/.test(s)) return /n\/a|^na$/.test(s) ? "N/A" : "Not Submitted";
+  return "";
+}
+function importDate(v) {
+  // Calendar dates, never UTC instants (see todayStr): local getters for parsed/Excel-library dates,
+  // UTC getters only for a raw Excel serial number, which counts whole days from 1899-12-30 UTC.
+  const p = n => String(n).padStart(2, "0");
+  const local = d => d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  if (v == null || v === "") return "";
+  if (v instanceof Date && !isNaN(v)) return local(v);
+  if (typeof v === "number" && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86400000); return d.getUTCFullYear() + "-" + p(d.getUTCMonth() + 1) + "-" + p(d.getUTCDate()); }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/); if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return `${y}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`; }
+  const d = new Date(s); return isNaN(d) ? "" : local(d);
+}
+function importNames(v) {
+  return String(v || "").split(/\s*(?:[,;\/\n]|\band\b|&)\s*/i).map(x => x.trim()).filter(x => x && x.length < 60).map(x => canonName(x));
+}
+// A cell that looks like patient data even under an innocent heading: an SSN, or an MRN-style
+// labelled number. Kept deliberately narrow — a false alarm would drop a real column.
+const IMPORT_PHI_VALUE = /\b\d{3}-\d{2}-\d{4}\b|\bMRN[:#\s]*\d{5,}\b|\bDOB[:\s]/i;
+function importNormTitle(t) { return String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\b(the|a|an|of|in|and|for|with|after|study|project)\b/g, " ").replace(/\s+/g, " ").trim(); }
+function importDuplicateOf(row, studies) {
+  const nt = importNormTitle(row.title);
+  if (!nt) return null;
+  const words = new Set(nt.split(" ").filter(w => w.length > 2));
+  for (const s of studies) {
+    if (row.irb && s.irb && String(s.irb).replace(/\D/g, "").slice(0, 8) === String(row.irb).replace(/\D/g, "").slice(0, 8) && String(row.irb).replace(/\D/g, "").length >= 6) return s;
+    for (const t of [s.title, s.nickname, s.manuscriptTitle]) {
+      const ns = importNormTitle(t);
+      if (!ns) continue;
+      if (ns === nt) return s;
+      const sw = ns.split(" ").filter(w => w.length > 2);
+      if (words.size >= 3 && sw.length >= 3) {
+        const shared = sw.filter(w => words.has(w)).length;
+        if (shared / Math.max(words.size, sw.length) >= 0.8) return s;
+      }
+    }
+  }
+  return null;
+}
+// tables: [{ name, rows: [[cell…]…] }] — the first row holding 2+ non-empty cells is the header.
+function importPlan(tables, studies, fileName) {
+  const out = { rows: [], mapped: [], unmapped: [], dropped: [], tables: 0 };
+  for (const tb of tables) {
+    let hIdx = tb.rows.findIndex(r => r.filter(c => String(c ?? "").trim()).length >= 2);
+    // A one-column list (e.g. a Word document of study names) has no multi-cell header row.
+    if (hIdx < 0 && tb.rows.length > 1) hIdx = tb.rows.findIndex(r => String((r || [])[0] ?? "").trim());
+    if (hIdx < 0) continue;
+    const headers = tb.rows[hIdx].map(c => String(c ?? "").trim());
+    const fieldOf = []; const taken = new Set();
+    headers.forEach((h, i) => {
+      let f = importFieldFor(h);
+      if (f && f !== "phi" && f !== "notes" && taken.has(f)) f = null;
+      if (f && f !== "phi" && f !== "notes") taken.add(f);
+      fieldOf[i] = f;
+    });
+    // No column recognised as the title: use the first text column that isn't anything else.
+    if (!taken.has("title")) {
+      const i = headers.findIndex((h, j) => h && !fieldOf[j]);
+      if (i >= 0) { fieldOf[i] = "title"; taken.add("title"); }
+    }
+    if (!taken.has("title")) continue;
+    out.tables++;
+    headers.forEach((h, i) => {
+      if (!h) return;
+      const f = fieldOf[i];
+      if (f === "phi") out.dropped.push(h);
+      else if (f && f !== "notes") out.mapped.push(`${h} → ${IMPORT_FIELD_LABELS[f] || f}`);
+      else out.unmapped.push(h);
+    });
+    for (const r of tb.rows.slice(hIdx + 1)) {
+      if (!r || !r.some(c => String(c ?? "").trim())) continue;
+      const row = { key: uid(), source: tb.name, extras: [], phiCells: 0 };
+      headers.forEach((h, i) => {
+        const raw = r[i]; const v = raw instanceof Date ? raw : String(raw ?? "").trim();
+        if (v === "" || !h) return;
+        const f = fieldOf[i];
+        if (f === "phi") return;
+        if (typeof v === "string" && IMPORT_PHI_VALUE.test(v)) { row.phiCells++; return; }
+        if (f === "title") row.title = String(v);
+        else if (f === "manuscriptTitle") row.manuscriptTitle = String(v);
+        else if (f === "nickname") row.nickname = String(v);
+        else if (f === "pi") row.pi = importNames(v).join(", ");
+        else if (f === "team") row.team = (row.team || []).concat(importNames(v));
+        else if (f === "phase") { row.phase = importPhase(v); if (!row.phase) row.extras.push(`${h}: ${v}`); }
+        else if (f === "design") { row.design = importDesign(v); if (!row.design) row.extras.push(`${h}: ${v}`); }
+        else if (f === "irb") row.irb = String(v).replace(/^(irb|ora)\s*#?\s*/i, "").trim();
+        else if (f === "irbStatus") { row.irbStatus = importIrbStatus(v); if (!row.irbStatus) row.extras.push(`${h}: ${v}`); }
+        else if (f === "irbExpiry") row.irbExpiry = importDate(raw);
+        else if (f === "submittedDate") row.submittedDate = importDate(raw);
+        else if (f === "journal") row.journal = String(v);
+        else if (f === "journalTrackingId") row.journalTrackingId = String(v);
+        else if (f === "grant") row.grant = String(v);
+        else if (f === "enrollTarget" || f === "enrollCurrent") { const n = parseInt(String(v).replace(/[^\d]/g, ""), 10); if (n >= 0) row[f] = String(n); }
+        else row.extras.push(`${h}: ${v instanceof Date ? importDate(v) : v}`);
+      });
+      if (!row.title) continue;
+      if (!row.phase && row.submittedDate) row.phase = "Submitted";
+      row.dup = importDuplicateOf(row, studies);
+      row.on = !row.dup;
+      out.rows.push(row);
+    }
+  }
+  out.mapped = [...new Set(out.mapped)]; out.unmapped = [...new Set(out.unmapped)]; out.dropped = [...new Set(out.dropped)];
+  out.fileName = fileName;
+  return out;
+}
+const IMPORT_FIELD_LABELS = { title: "Title", manuscriptTitle: "Manuscript title", nickname: "Nickname", pi: "PI", team: "Team", phase: "Phase", design: "Design", irb: "IRB #", irbStatus: "IRB status", irbExpiry: "IRB expiry", journal: "Journal", submittedDate: "Submitted date", journalTrackingId: "Manuscript ID", grant: "Grant / funding", enrollTarget: "Enrollment target", enrollCurrent: "Enrolled so far" };
+function importCsvRows(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === "," || ch === "\t") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function importHtmlTables(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const tables = [...doc.querySelectorAll("table")].map((t, i) => ({ name: "Table " + (i + 1), rows: [...t.querySelectorAll("tr")].map(tr => [...tr.querySelectorAll("th,td")].map(td => td.textContent.replace(/\s+/g, " ").trim())) }));
+  if (tables.length) return tables;
+  // No table: one study per bullet or paragraph, title only — the review screen is where it gets fixed.
+  const lines = [...doc.querySelectorAll("li, p")].map(e => e.textContent.replace(/\s+/g, " ").trim()).filter(t => t.length > 4 && t.length < 300);
+  return lines.length ? [{ name: "Document", rows: [["Study"], ...lines.map(l => [l])] }] : [];
+}
+async function importReadFile(file) {
+  const name = file.name || "file";
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  if (ext === "csv" || ext === "tsv" || ext === "txt") return [{ name, rows: importCsvRows(await file.text()) }];
+  if (ext === "xlsx" || ext === "xls" || ext === "xlsm") {
+    const XLSX = await loadImportLib("xlsx", "XLSX");
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+    return wb.SheetNames.map(sn => ({ name: sn, rows: XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: "" }) }));
+  }
+  if (ext === "docx") {
+    const mammoth = await loadImportLib("mammoth", "mammoth");
+    const res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    return importHtmlTables(res.value || "");
+  }
+  if (ext === "doc") throw new Error("Old .doc files can't be read — open it in Word and Save As .docx, then try again.");
+  throw new Error("That file type isn't supported. Use Excel (.xlsx), CSV, or Word (.docx).");
+}
+function openImportSheet() {
+  if (blockOfflineEdit("Importing")) return;
+  if (!isAdmin()) { toast("Ask your lab's PI or research team to run the import"); return; }
+  openSheet("Import your old tracker", `
+    <div style="font-size:14px;line-height:1.55;color:var(--text2);margin:2px 2px 12px">
+      Pick your lab's previous tracking file — an <b>Excel</b> sheet, a <b>CSV</b>, or a <b>Word</b> document with a table.
+      Each row becomes a proposed study. <b>Nothing is added until you review the list and press Add.</b>
+    </div>
+    <div class="card" style="font-size:13px;line-height:1.5;color:var(--text2)">
+      Columns are matched by their headings (study/title, PI, team, phase or status, design, IRB #, journal…).
+      Anything that doesn't match is kept in each study's notes. Columns that look like <b>patient information</b>
+      (MRN, date of birth, patient name) are <b>left out</b> — the tracker never holds PHI.
+    </div>
+    <label class="btn" style="display:block;text-align:center;margin-top:12px;cursor:pointer">
+      Choose file<input type="file" id="import-file" accept=".xlsx,.xls,.xlsm,.csv,.tsv,.txt,.docx,.doc" style="display:none">
+    </label>
+    <div id="import-status" style="font-size:13px;color:var(--text2);margin-top:10px"></div>
+  `, () => true, () => {
+    const inp = document.getElementById("import-file");
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const st = document.getElementById("import-status");
+      st.textContent = "Reading " + f.name + "…";
+      try {
+        const tables = await importReadFile(f);
+        const plan = importPlan(tables, state.studies || [], f.name);
+        if (!plan.rows.length) { st.innerHTML = `<span style="color:var(--orange)">Couldn't find any studies in that file. It needs a row of column headings (e.g. Study, PI, Status) with one study per row underneath.</span>`; return; }
+        openImportReview(plan);
+      } catch (e) { st.innerHTML = `<span style="color:var(--red)">${esc(e.message || "Couldn't read that file")}</span>`; }
+    };
+  }, { saveLabel: "Close" });
+}
+function openImportReview(plan) {
+  const sel = (id, opts, val) => `<select data-imp="${id}" style="max-width:150px;font-size:13px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)">${["", ...opts].map(o => `<option value="${esc(o)}" ${o === (val || "") ? "selected" : ""}>${esc(o || "—")}</option>`).join("")}</select>`;
+  const rowHTML = r => `<div class="imp-row" data-key="${r.key}" style="padding:9px 0;border-bottom:1px solid var(--line)">
+      <div style="display:flex;gap:8px;align-items:flex-start">
+        <input type="checkbox" data-imp-on ${r.on ? "checked" : ""} style="margin-top:4px;flex:none">
+        <div style="flex:1;min-width:0">
+          <input data-imp="title" value="${esc(r.title)}" style="width:100%;font-weight:600;font-size:14px;border:none;background:transparent;color:var(--text);padding:0">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;align-items:center">
+            ${sel("phase", PHASES, r.phase)}${sel("design", DESIGNS, r.design)}
+            ${r.pi ? `<span style="font-size:12px;color:var(--text2)">PI ${esc(r.pi)}</span>` : ""}
+            ${r.irb ? `<span style="font-size:12px;color:var(--text2)">IRB ${esc(r.irb)}${r.irbStatus ? " · " + esc(r.irbStatus) : ""}</span>` : ""}
+            ${(r.team || []).length ? `<span style="font-size:12px;color:var(--text2)">Team ${esc(r.team.join(", "))}</span>` : ""}
+            ${r.journal ? `<span style="font-size:12px;color:var(--text2)">${esc(r.journal)}</span>` : ""}
+          </div>
+          ${r.dup ? `<div style="font-size:12px;color:var(--orange);margin-top:4px">Looks like it's already in the tracker: “${esc(r.dup.nickname || r.dup.title)}” — unticked</div>` : ""}
+          ${r.extras.length ? `<div style="font-size:12px;color:var(--text2);margin-top:3px">Kept in notes: ${esc(r.extras.join(" · ").slice(0, 220))}${r.extras.join(" · ").length > 220 ? "…" : ""}</div>` : ""}
+          ${r.phiCells ? `<div style="font-size:12px;color:var(--red);margin-top:3px">${r.phiCells} cell${r.phiCells > 1 ? "s" : ""} that looked like patient information left out</div>` : ""}
+        </div>
+      </div>
+    </div>`;
+  const count = () => document.querySelectorAll(".imp-row [data-imp-on]:checked").length;
+  openSheet("Review import", `
+    <div style="font-size:13.5px;line-height:1.5;color:var(--text2);margin:2px 2px 10px">
+      <b>${plan.rows.length}</b> stud${plan.rows.length === 1 ? "y" : "ies"} found in <b>${esc(plan.fileName)}</b>.
+      Untick anything you don't want, fix titles or phases, then press Add.
+    </div>
+    <div class="card" style="font-size:12.5px;line-height:1.5;color:var(--text2)">
+      ${plan.mapped.length ? `<div><b>Columns used:</b> ${esc(plan.mapped.join("; "))}</div>` : ""}
+      ${plan.unmapped.length ? `<div style="margin-top:3px"><b>Kept in notes:</b> ${esc(plan.unmapped.join(", "))}</div>` : ""}
+      ${plan.dropped.length ? `<div style="margin-top:3px;color:var(--red)"><b>Left out (possible patient information):</b> ${esc(plan.dropped.join(", "))}</div>` : ""}
+    </div>
+    <div style="display:flex;gap:8px;margin:6px 2px"><button class="mini-btn" id="imp-all" style="margin:0">Tick all</button><button class="mini-btn" id="imp-none" style="margin:0">Untick all</button></div>
+    <div id="imp-list">${plan.rows.map(rowHTML).join("")}</div>
+  `, () => {
+    const keep = [];
+    document.querySelectorAll(".imp-row").forEach(el => {
+      const r = plan.rows.find(x => x.key === el.dataset.key);
+      if (!r || !el.querySelector("[data-imp-on]").checked) return;
+      const v = k => (el.querySelector(`[data-imp="${k}"]`) || {}).value;
+      keep.push(Object.assign({}, r, { title: (v("title") || r.title).trim(), phase: v("phase") || r.phase, design: v("design") || r.design }));
+    });
+    if (!keep.length) { toast("Nothing ticked — nothing added"); return false; }
+    const n = importCreateStudies(keep, plan.fileName);
+    toast(`Added ${n} stud${n === 1 ? "y" : "ies"} from ${plan.fileName} — open each to fill in the rest`);
+    return true;
+  }, () => {
+    const paint = () => { const b = document.getElementById("sheet-save"); if (b) b.textContent = `Add ${count()}`; };
+    document.querySelectorAll("[data-imp-on]").forEach(c => c.onchange = paint);
+    document.getElementById("imp-all").onclick = () => { document.querySelectorAll("[data-imp-on]").forEach(c => c.checked = true); paint(); };
+    document.getElementById("imp-none").onclick = () => { document.querySelectorAll("[data-imp-on]").forEach(c => c.checked = false); paint(); };
+    paint();
+  }, { saveLabel: "Add" });
+}
+function importCreateStudies(rows, fileName) {
+  if (blockOfflineEdit("Importing")) return 0;
+  const today = todayStr();
+  let n = 0;
+  for (const r of rows) {
+    const s = {
+      id: uid(), title: r.title, nickname: r.nickname || "", manuscriptTitle: r.manuscriptTitle || "",
+      pi: r.pi || "", team: [...new Set(r.team || [])], design: r.design || "",
+      phase: r.phase || "Concept", priority: "Medium", irb: r.irb || "", irbStatus: r.irbStatus || (r.irb ? "" : "Not Submitted"),
+      irbExpiry: r.irbExpiry || "", start: today, notes: "", journal: r.journal || "", submittedDate: r.submittedDate || "",
+      journalTrackingId: r.journalTrackingId || "", grant: r.grant || "", enrollTarget: r.enrollTarget || "", enrollCurrent: r.enrollCurrent || "",
+      revisionsReceivedDate: "", revisionsDeadline: "", milestones: [],
+      noteEntries: [{ id: uid(), text: `Imported from ${fileName}${r.source && r.source !== fileName ? " (" + r.source + ")" : ""}.` + (r.extras.length ? " " + r.extras.join(" · ") : ""), date: today, archivedOn: "", by: me() }],
+      importedFrom: fileName, importedOn: today
+    };
+    state.studies.push(s);
+    pushItem("study", s);
+    n++;
+  }
+  saveLocal(); render();
+  return n;
+}
+
 function renderSettings() {
   $title.textContent = "Settings";
   refreshAdminRequestCount();
@@ -12310,6 +12643,14 @@ function renderSettings() {
     ${isAdmin() ? tagReviewHTML() : ""}
   </div>
   <div class="section-title" style="margin-top:22px">Help &amp; tools</div>
+  ${isAdmin() ? `
+  <div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 15px;margin-bottom:10px">
+    <div style="flex:1;min-width:0">
+      <div style="font-size:15px;font-weight:600">Import your old tracker</div>
+      <div style="font-size:12.5px;color:var(--text2);line-height:1.45;margin-top:2px">Bring in your lab's previous Excel, CSV or Word tracking file as a starting point. You review every study before anything is added.</div>
+    </div>
+    <button class="btn secondary" id="settings-import" style="width:auto;padding:8px 14px;flex:none">Import</button>
+  </div>` : ""}
   <div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 15px">
     <div style="flex:1;min-width:0">
       <div style="font-size:15px;font-weight:600">How this works</div>
@@ -12731,6 +13072,8 @@ function renderSettings() {
   };
   foldSettingsSections($main);
   document.getElementById("settings-help").onclick = () => openHelpSheet();
+  const impBtn = document.getElementById("settings-import");
+  if (impBtn) impBtn.onclick = () => openImportSheet();
   const supportBtn = document.getElementById("settings-support");
   if (supportBtn) supportBtn.onclick = () => openSupportSheet();
   const watchBtn = document.getElementById("settings-watch");
@@ -15489,6 +15832,9 @@ function balloonNews() {
     { since: 16, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Clinical, Retrospective, Basic science",
       what: "The Worklist now splits by study type, each with its own columns. <b>Clinical</b> shows IRB expiry, enrollment, start-up progress, follow-up, ClinicalTrials.gov and sponsor, plus the Start-up board and Enrolling & follow-up views. Prospective studies also gain two phases: <b>Follow-up</b> and <b>Closeout / Data Lock</b>.",
       custom: "Pick a type at the top of the Worklist. Each type remembers its own columns — change them with <b>Columns</b>." },
+    { since: 21, tab: "settings", sel: ['#settings-import', 'nav.tabbar [data-tab="settings"]'], title: "Import your old tracker",
+      what: "Starting out? Settings › <b>Import your old tracker</b> reads your lab's previous Excel, CSV or Word tracking file and proposes one study per row. You review the list before anything is added; likely duplicates are unticked and anything that looks like patient information is left out.",
+      custom: "Columns that don't match a tracker field are kept in each study's notes, so nothing from your old sheet is lost." },
     { since: 20, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Fewer filter rows",
       what: "Studies and the Worklist now have one line of controls: search, <b>Filters</b> and Columns. Whatever's switched on shows as a chip — tap its × to drop it. Who, Status, Phase, Design, Tags and your saved views are all inside <b>Filters</b>.",
       custom: "On Clinical, the Table · Progress · Start-up · Enrolling switch sits at the right of the chip row." },
