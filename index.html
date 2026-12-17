@@ -6786,13 +6786,130 @@ document.addEventListener("click", async (ev) => {
       : "Couldn't reach the clipboard — open the link and copy it from the address bar");
   }
 });
+// Authors on each abstract, a manuscript list seeded from them, and a team that follows both
+// (requested 17 Dec 2026, forwarded by Adam): "an abstracts author list area for each abstract",
+// a manuscript author section that "should list the authors from the abstract(s) to start as
+// suggestions", and Team as "everyone associated from the abstracts and manuscripts so all
+// parties that have worked on it can see the project". Only people on the lab roster join the
+// team: an outside co-author typed by name has no login, and putting a free-typed name on a
+// team would add it to the roster on the next load. Nobody is ever taken OFF the team here.
+function abstractAuthorsOf(a) {
+  return Array.isArray(a && a.authors) ? a.authors.map(canonName).filter(Boolean) : [];
+}
+// Everyone on any of the study's abstracts, earliest abstract first, each name once.
+function abstractAuthorsFor(s) {
+  const out = [];
+  (s.abstracts || []).slice().sort((x, y) => (x.date || "").localeCompare(y.date || ""))
+    .forEach(a => abstractAuthorsOf(a).forEach(n => { if (!out.includes(n)) out.push(n); }));
+  return out;
+}
+function onRoster(n) {
+  const c = canonName(n);
+  return !!c && (state.roster || []).some(r => canonName(r) === c);
+}
+// Adds any roster names to the study team and returns who was added (for the toast).
+function addAuthorsToTeam(s, names) {
+  s.team = Array.isArray(s.team) ? s.team : namesFromField(s.team);
+  const have = s.team.map(canonName).concat([canonName(s.pi)]);
+  const added = [];
+  (names || []).map(canonName).forEach(n => {
+    if (n && onRoster(n) && !have.includes(n) && !added.includes(n)) added.push(n);
+  });
+  if (added.length) s.team = s.team.concat(added);
+  return added;
+}
+function teamJoinNote(added) {
+  return added.length ? ` — ${added.join(", ")} added to the team so ${added.length === 1 ? "they" : "they all"} can see this study` : "";
+}
+function abstractAuthorsHTML(s, a) {
+  const list = abstractAuthorsOf(a);
+  const addable = (state.roster || []).filter(n => !list.includes(canonName(n)));
+  const ms = authorsFor(s);
+  const fld = "border:none;background:var(--bg);border-radius:8px;padding:7px 10px;font-size:13.5px;font-family:inherit;color:var(--text);outline:none";
+  return `
+    <div class="abs-authors" data-abs-authors="${a.id}" style="margin:2px 0 8px 0">
+      <div style="font-size:11.5px;color:var(--text2);font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:4px">Abstract authors${list.length ? ` (${list.length})` : ""}</div>
+      ${list.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${list.map((n, i) => `
+        <span class="abs-author" style="display:inline-flex;align-items:center;gap:4px;background:var(--bg);border-radius:12px;padding:3px 8px;font-size:13px">
+          <span style="color:var(--text2);font-weight:700">${i + 1}</span> ${esc(n)}
+          ${i > 0 ? `<button type="button" data-absau-up="${a.id}:${i}" title="Move earlier" style="border:none;background:none;cursor:pointer;color:var(--text2);padding:0 2px;font-size:12px">↑</button>` : ""}
+          <button type="button" data-absau-del="${a.id}:${i}" title="Remove" style="border:none;background:none;cursor:pointer;color:var(--red);font-weight:800;padding:0 2px">×</button>
+        </span>`).join("")}</div>`
+        : `<div style="color:var(--text2);font-size:12.5px;margin-bottom:6px">No authors listed for this abstract yet.</div>`}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <select data-absau-add="${a.id}" style="flex:1;min-width:130px;-webkit-appearance:none;appearance:none;${fld}">
+          <option value="">Add from the lab…</option>
+          ${addable.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}
+        </select>
+        <input data-absau-name="${a.id}" placeholder="Or type a name" style="flex:1;min-width:120px;${fld}">
+        <button type="button" data-absau-addname="${a.id}" style="border:none;background:var(--blue);color:#fff;border-radius:8px;padding:0 12px;font-weight:700;font-size:13.5px;cursor:pointer">Add</button>
+        ${!list.length && ms.length ? `<button type="button" data-absau-copyms="${a.id}" style="border:none;background:var(--bg);color:var(--text);border-radius:8px;padding:7px 10px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">Use manuscript authors</button>` : ""}
+      </div>
+    </div>`;
+}
+function bindAbstractAuthors(root, s) {
+  const find = (id) => (s.abstracts || []).find(x => x.id === id);
+  const save = (a, list, msg, joined) => {
+    a.authors = list;
+    const added = joined ? addAuthorsToTeam(s, joined) : [];
+    upsertStudy(s);
+    toast(msg + teamJoinNote(added));
+  };
+  const addName = (a, raw) => {
+    const n = canonName(raw);
+    if (!n) { toast("Type or pick a name first"); return; }
+    const list = abstractAuthorsOf(a);
+    if (list.includes(n)) { toast(`${n} is already on this abstract`); return; }
+    save(a, list.concat([n]), `${n} added to the ${a.meeting} abstract`, [n]);
+  };
+  root.querySelectorAll("[data-absau-add]").forEach(el => el.onchange = (e) => {
+    const a = find(el.dataset.absauAdd);
+    if (a && e.target.value) addName(a, e.target.value);
+  });
+  root.querySelectorAll("[data-absau-addname]").forEach(b => b.onclick = () => {
+    const a = find(b.dataset.absauAddname);
+    const box = root.querySelector(`[data-absau-name="${b.dataset.absauAddname}"]`);
+    if (!a || !box) return;
+    const v = box.value;
+    if (typeof clearDraft === "function") clearDraft(box);
+    box.value = "";
+    addName(a, v);
+  });
+  root.querySelectorAll("[data-absau-name]").forEach(box => box.onkeydown = (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const btn = root.querySelector(`[data-absau-addname="${box.dataset.absauName}"]`);
+    if (btn) btn.click();
+  });
+  root.querySelectorAll("[data-absau-del]").forEach(b => b.onclick = () => {
+    const [id, idx] = b.dataset.absauDel.split(":");
+    const a = find(id), list = abstractAuthorsOf(a), i = +idx;
+    if (!a || !list[i]) return;
+    const gone = list.splice(i, 1)[0];
+    save(a, list, `${gone} removed from the ${a.meeting} abstract (still on the team)`);
+  });
+  root.querySelectorAll("[data-absau-up]").forEach(b => b.onclick = () => {
+    const [id, idx] = b.dataset.absauUp.split(":");
+    const a = find(id), list = abstractAuthorsOf(a), i = +idx;
+    if (!a || i <= 0 || !list[i]) return;
+    [list[i - 1], list[i]] = [list[i], list[i - 1]];
+    save(a, list, `${list[i - 1]} moved up`);
+  });
+  root.querySelectorAll("[data-absau-copyms]").forEach(b => b.onclick = () => {
+    const a = find(b.dataset.absauCopyms);
+    if (!a) return;
+    const list = authorsFor(s).slice();
+    save(a, list, `${list.length} author${list.length === 1 ? "" : "s"} copied to the ${a.meeting} abstract`, list);
+  });
+}
 function authorsBodyHTML(s) {
   const authors = authorsFor(s);
   const custom = Array.isArray(s.authors) && s.authors.length;
   const addable = state.roster.filter(n => !authors.includes(canonName(n)));
+  const suggest = abstractAuthorsFor(s).filter(n => !authors.includes(n));
   return `
     <div style="font-size:12.5px;color:var(--text2);line-height:1.45;margin-bottom:10px">
-      ${custom
+      ${!custom && abstractAuthorsFor(s).length ? `The authors on this study's abstracts are suggested below. ` : ""}${custom
         ? `Custom order saved. First author at the top, senior author last.`
         : `Auto-filled from the project team (PI last, as senior author). Reorder to save your own list.`}
     </div>
@@ -6811,14 +6928,42 @@ function authorsBodyHTML(s) {
         ${addable.map(n => `<option value="${esc(n)}">${esc(authorName(n))}</option>`).join("")}
       </select>
     </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+      <input id="author-add-name" placeholder="Or type a name (e.g. an outside co-author)" style="flex:1;border:none;background:var(--bg);border-radius:8px;padding:9px 12px;font-size:15px;font-family:inherit;color:var(--text);outline:none">
+      <button type="button" id="author-add-name-btn" style="border:none;background:var(--blue);color:#fff;border-radius:8px;padding:9px 14px;font-weight:700;font-size:15px;cursor:pointer">Add</button>
+    </div>
+    ${suggest.length ? `
+      <div id="author-suggest" style="margin-top:12px">
+        <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px">Suggested from the abstracts: tap to add.</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          ${suggest.map(n => `<button type="button" class="mini-btn" data-author-suggest="${esc(n)}" style="margin-top:0">＋ ${esc(n)}</button>`).join("")}
+          ${suggest.length > 1 ? `<button type="button" class="mini-btn" id="author-suggest-all" style="margin-top:0;font-weight:700">Add all ${suggest.length}</button>` : ""}
+        </div>
+      </div>` : ""}
     <button class="btn secondary" id="authors-copy" style="margin-top:10px">Copy author list</button>
     ${custom ? `<button class="btn secondary" id="authors-reset" style="margin-top:8px">Reset to project team</button>` : ""}`;
 }
 function bindAuthorsSection(root, s) {
-  const save = (list, msg) => {
+  const save = (list, msg, joined) => {
     s.authors = list.map(canonName);
+    const added = joined ? addAuthorsToTeam(s, joined) : [];
     upsertStudy(s);
-    if (msg) toast(msg);
+    if (msg) toast(msg + teamJoinNote(added));
+  };
+  // "Add all" puts the abstract authors ahead of the PI when the PI is last, so the senior author
+  // stays last. A single add still goes to the end, as it always has; reorder with the arrows.
+  const beforeSenior = (list, names) => {
+    const pi = canonName(s.pi), at = list.indexOf(pi), add = names.filter(n => n !== pi);
+    if (at >= 0 && at === list.length - 1) { list.splice(at, 0, ...add); return list; }
+    return list.concat(add);
+  };
+  const addOne = (raw) => {
+    const n = canonName(raw);
+    if (!n) { toast("Type or pick a name first"); return; }
+    const list = authorsFor(s);
+    if (list.includes(n)) { toast(`${n} is already an author`); return; }
+    list.push(n);
+    save(list, `${n} added as an author`, [n]);
   };
   root.querySelectorAll("[data-author-up]").forEach(b => b.onclick = () => {
     const i = +b.dataset.authorUp, list = authorsFor(s);
@@ -6839,11 +6984,19 @@ function bindAuthorsSection(root, s) {
     save(list, `${gone} removed from the author list`);
   });
   const add = root.querySelector("#author-add");
-  if (add) add.onchange = (e) => {
-    if (!e.target.value) return;
+  if (add) add.onchange = (e) => { if (e.target.value) addOne(e.target.value); };
+  const nameBox = root.querySelector("#author-add-name"), nameBtn = root.querySelector("#author-add-name-btn");
+  if (nameBtn && nameBox) {
+    nameBtn.onclick = () => { const v = nameBox.value; if (typeof clearDraft === "function") clearDraft(nameBox); nameBox.value = ""; addOne(v); };
+    nameBox.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); nameBtn.click(); } };
+  }
+  root.querySelectorAll("[data-author-suggest]").forEach(b => b.onclick = () => addOne(b.dataset.authorSuggest));
+  const all = root.querySelector("#author-suggest-all");
+  if (all) all.onclick = () => {
     const list = authorsFor(s);
-    list.push(canonName(e.target.value));
-    save(list, `${canonName(e.target.value)} added as an author`);
+    const extra = abstractAuthorsFor(s).filter(n => !list.includes(n));
+    if (!extra.length) return;
+    save(beforeSenior(list, extra), `${extra.length} author${extra.length === 1 ? "" : "s"} added from the abstracts`, extra);
   };
   const copy = root.querySelector("#authors-copy");
   if (copy) copy.onclick = async () => {
@@ -8188,7 +8341,7 @@ function renderStudyDetail() {
        moment it begins enrolling is exactly the disappearing-data problem. -->
   ${(s.phase === "Initiation" || hasContent.initiation) ? collapsibleSection("initiation", "Initiation Checklist", initiationBodyHTML(s), sectionBadge.initiation) : ""}
 
-  ${collapsibleSection("authors", "Proposed Authors", authorsBodyHTML(s), sectionBadge.authors)}
+  ${collapsibleSection("authors", "Manuscript Authors", authorsBodyHTML(s), sectionBadge.authors)}
 
   ${collapsibleSection("workingDocs", "Working Documents", workingDocsBodyHTML(s), sectionBadge.workingDocs)}
 
@@ -8241,6 +8394,7 @@ function renderStudyDetail() {
         <button class="badge" data-abs-status="${a.id}" style="background:${ABS_COLORS[a.status] || "var(--text2)"};border:none;cursor:pointer;font-family:inherit" title="Tap to change status">${esc(a.status)}${a.format ? " · " + esc(a.format) : ""}</button>
         <button data-abs-del="${a.id}" style="border:none;background:none;color:var(--text2);font-size:18px;cursor:pointer">×</button>
       </div>
+      ${abstractAuthorsHTML(s, a)}
       <!-- The abstract that actually went to THIS meeting, filed with it. Two meetings usually get
            two different versions of the same abstract, and keeping them apart is the point. -->
       <div style="margin:0 0 10px 0">
@@ -8863,6 +9017,7 @@ function renderStudyDetail() {
   });
 
   bindAuthorsSection($main, s);
+  bindAbstractAuthors($main, s);
   bindTaskRows();
   bindCollapsibleSections($main);
   // Loaded only when opened (and when it's already open on render) — it's a network read.
@@ -15832,6 +15987,9 @@ function balloonNews() {
     { since: 16, tab: "worklist", sel: ['nav.tabbar [data-tab="worklist"]'], title: "Clinical, Retrospective, Basic science",
       what: "The Worklist now splits by study type, each with its own columns. <b>Clinical</b> shows IRB expiry, enrollment, start-up progress, follow-up, ClinicalTrials.gov and sponsor, plus the Start-up board and Enrolling & follow-up views. Prospective studies also gain two phases: <b>Follow-up</b> and <b>Closeout / Data Lock</b>.",
       custom: "Pick a type at the top of the Worklist. Each type remembers its own columns — change them with <b>Columns</b>." },
+    { since: 22, tab: "studies", sel: ['nav.tabbar [data-tab="studies"]'], title: "Authors on each abstract",
+      what: "Each abstract on a study now has its own <b>author list</b>. <b>Manuscript Authors</b> (formerly Proposed Authors) suggests everyone from the abstracts, so you can add them with a tap, then add or remove people from there.",
+      custom: "Anyone from the lab you add as an author also joins the study's <b>team</b>, so everyone who worked on it can see it. Outside co-authors can be typed by name." },
     { since: 21, tab: "settings", sel: ['#settings-import', 'nav.tabbar [data-tab="settings"]'], title: "Import your old tracker",
       what: "Starting out? Settings › <b>Import your old tracker</b> reads your lab's previous Excel, CSV or Word tracking file and proposes one study per row. You review the list before anything is added; likely duplicates are unticked and anything that looks like patient information is left out.",
       custom: "Columns that don't match a tracker field are kept in each study's notes, so nothing from your old sheet is lost." },
