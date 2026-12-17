@@ -83,8 +83,8 @@ function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
   doc.querySelector('[data-study="s1"]').click();
   await wait(60);
   // Expand the section
-  const toggle = [...doc.querySelectorAll("[data-sec-toggle]")].find(t => t.textContent.includes("Proposed Authors"));
-  console.log("Study page has a Proposed Authors section:", !!toggle);
+  const toggle = [...doc.querySelectorAll("[data-sec-toggle]")].find(t => t.textContent.includes("Manuscript Authors"));
+  console.log("Study page has a Manuscript Authors section:", !!toggle);
   toggle.click();
   await wait(50);
 
@@ -127,7 +127,8 @@ function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
   // Reset back to the team
   doc.getElementById("authors-reset").click();
   await wait(80);
-  console.log("Reset restores the team-derived list:", window.eval('JSON.stringify(authorsFor(state.studies[0]))') === '["Navya","Cade Smelley","Adam Yanke"]');
+  // Catherine joined the team when she was added as an author (17 Dec 2026), so she's in the reset list.
+  console.log("Reset restores the team-derived list:", window.eval('JSON.stringify(authorsFor(state.studies[0]))') === '["Navya","Cade Smelley","Catherine Yuh","Adam Yanke"]');
   console.log("Reset clears the saved custom order:", window.eval('state.studies[0].authors === undefined') === true);
 
   console.log("TEST DONE - no errors thrown");
